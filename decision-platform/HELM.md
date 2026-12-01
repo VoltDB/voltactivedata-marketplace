@@ -263,6 +263,21 @@ The VMC is on by default and is billed like the other pods, at half a core; size
 `voltdb.vmc.resources`. It is only reachable by port-forwarding, see **Open the Volt Management
 Center** above.
 
+### What is billed
+
+Every minute the Metering Agent reports the CPU limit of the VoltSP, VoltDB and VMC containers in
+pods that are Running, in vCPU-seconds. A container with no limit is counted at its request.
+
+- A pod is billed even when it is not ready. VoltSP in CrashLoopBackOff, or a database that cannot
+  start because its license has expired, still counts.
+- A Pending pod, one still waiting for a node, is not counted.
+- The VoltDB operator and the Metering Agent are not billed.
+
+The chart defaults declare 6.5 vCPU: 4 for VoltSP, 2 for the VoltDB node and 0.5 for the VMC. At the
+listing's price of USD 0.0000587 per vCPU-second, that is about USD 1.37 per hour, or about USD
+1,000 per month, plus the cost of the GKE cluster. Only uninstalling the release stops billing
+completely. Scaling VoltSP and VoltDB to 0, as described below, leaves the VMC's half core.
+
 ### Stopping a product
 
 The node count is the switch. `voltdb.cluster.clusterSpec.replicas: 0` stops the database and the
