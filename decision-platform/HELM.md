@@ -275,8 +275,8 @@ vCPU-seconds, for every second their pods run, whether or not they are ready: bi
 CPU limits, not how busy or healthy the pods are. The price per vCPU-second is on the listing's
 Pricing tab.
 
-Canceling the subscription in the Cloud Marketplace console does not affect the release: as long as
-it is running, it is billed. To stop the charges, uninstall it; scaling VoltSP and VoltDB to 0, as
+Canceling the subscription in the Cloud Marketplace console does not uninstall the release, and a
+release is billed for as long as it runs. To stop the charges, uninstall it; scaling VoltSP and VoltDB to 0, as
 described below, still leaves the VMC billed.
 
 ### Stopping a product

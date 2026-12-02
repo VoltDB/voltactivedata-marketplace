@@ -75,9 +75,9 @@ and VMC pod, in vCPU-seconds, for every second the pod runs, whether or not it i
 follows the sizes you chose on the deploy form, at the price on the listing's Pricing tab, and
 appears on your Google Cloud bill under this product's subscription.
 
-Canceling the subscription in the Cloud Marketplace console does not affect your use of the
-product: as long as the deployment is running, it is billed. To stop the charges, delete the
-deployment. The database's volume survives deletion, with your data, until you remove it;
+Canceling the subscription in the Cloud Marketplace console does not delete the deployment, and a
+deployment is billed for as long as it runs. To stop the charges, delete the deployment. The
+database's volume survives deletion, with your data, until you remove it;
 [HELM.md](https://github.com/VoltDB/voltactivedata-marketplace/blob/main/decision-platform/HELM.md#uninstall)
 explains why and gives the command.
 
