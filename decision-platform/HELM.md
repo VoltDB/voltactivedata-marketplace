@@ -113,12 +113,16 @@ helm install voltdp \
 - `PRODUCT_VERSION` is the full product version, `X.Y.Z`, for example `1.2.5`. The Marketplace
   listing shows only `X.Y` (for example `1.2`), and Helm needs the full number: `--version 1.2`
   fails with "not found". The chart version and the product version are the same number, and the
-  chart's image defaults point at that version of the images. To find the newest version, run the
-  command below. Without `--version`, Helm picks the highest version in the repository; the
-  `version:` line of the output is the `PRODUCT_VERSION` to use:
+  chart's image defaults point at that version of the images. To find the newest version, list
+  the versions Google Cloud Marketplace has published; the first line is the `PRODUCT_VERSION` to
+  use:
   ```bash
-  helm show chart oci://us-docker.pkg.dev/voltactivedata-public/charts/vsp-marketplace
+  gcloud container images list-tags gcr.io/cloud-marketplace/voltactivedata-public/volt-active-data \
+    --flatten=tags \
+    --filter='tags~^[0-9]+[.][0-9]+[.][0-9]+$' \
+    --format='value(tags)'
   ```
+  Run it with an account of the project your cluster runs in.
 - `REPORTING_SECRET_NAME` is the Secret from step 2, in the same namespace as the release.
 - No license is passed. A license value (`licenseXMLFile`) makes the install stop with an error
   that says the product is licensed only through the Control plane.
