@@ -11,8 +11,8 @@ Management Center) and the Volt Metering Agent, packaged as a Google Cloud Marke
 
 ## Two ways to deploy
 
-- **Deploy on GKE from the Cloud Console.** The deploy form: instance name, namespace, your license,
-  and the CPU and memory of the VoltSP pod and of the VoltDB node. It installs one VoltSP pod
+- **Deploy on GKE from the Cloud Console.** The deploy form: instance name, namespace, and the CPU
+  and memory of the VoltSP pod and of the VoltDB node. It installs one VoltSP pod
   running a built-in demonstration pipeline, a one-node VoltDB cluster and the Volt Management
   Center. The instance is a Helm release named after it, so you can reconfigure it later with
   `helm upgrade`, see [HELM.md](./HELM.md).
@@ -37,13 +37,11 @@ Both paths install the same chart and the same images, and both are billed the s
   purchase page. You get the Secret one of two ways: **Deploy on GKE** creates it in your cluster
   automatically, or the **Deploy via command line** tab gives you the manifest to apply yourself.
   Its name is the `metering-agent.reporting.secretName` value.
-- A **Volt license**. Request it from `sales@voltactivedata.com`, quoting the order or entitlement
-  id for your purchase. One file licenses VoltSP and VoltDB; the product does not start without it.
-  Paste the XML on **one line**: the deploy form is a single-line field, and a license with its line
-  breaks removed still validates. On the Helm path use `--set-file`, which reads the file as it is.
-
-  The license carries an expiry date, and nothing renews it. VoltSP and VoltDB stop when it passes,
-  so request a replacement before then and apply it with `helm upgrade`, or by deploying again.
+- **Outbound HTTPS from the cluster to `gcp-controlplane.voltactivedata.com`.** You do not need a
+  Volt license file. The Metering Agent fetches the license for your entitlement from the Volt
+  Control plane, writes it into the Secret `marketplace-license`, and renews it every day while the
+  subscription is active. VoltSP and VoltDB wait in `ContainerCreating` until that Secret exists.
+  See [PRODUCT.md](./PRODUCT.md#licensing).
 
 ## What the deploy form asks for
 
@@ -52,7 +50,6 @@ Both paths install the same chart and the same images, and both are billed the s
 | Existing Kubernetes cluster | yes | The GKE cluster to install into. |
 | Namespace | yes | An existing namespace or a new one. One instance per namespace. |
 | App instance name | yes | Names the deployed instance and its Helm release. |
-| Volt license (XML) | yes | The license Volt issued for your purchase, on a single line. |
 | CPU cores reserved / allowed per VoltSP pod | no (default `2`) | Whole cores, 1 to 16. Keep the two equal. |
 | Memory reserved / allowed per VoltSP pod | no (default `2Gi`) | Keep the two equal. |
 | CPU cores reserved / allowed per VoltDB node | no (default `4`) | Whole cores, 1 to 16. Keep the two equal. |
@@ -84,7 +81,19 @@ kubectl -n NAMESPACE get pods
 kubectl -n NAMESPACE wait --for=condition=Available deployment --all --timeout=600s
 ```
 
-VoltSP runs the demonstration pipeline; the Metering Agent reports usage. To run your own pipeline,
+If VoltSP and VoltDB stay in `ContainerCreating`, the license has not arrived yet. The reason is in
+the events and in the Metering Agent log:
+
+```bash
+kubectl -n NAMESPACE describe application INSTANCE_NAME
+```
+
+```bash
+kubectl -n NAMESPACE logs deployment/metering-agent -c metering-agent
+```
+
+VoltSP runs the demonstration pipeline; the Metering Agent reports usage and keeps the license
+renewed. To run your own pipeline,
 use the [Helm path](./HELM.md).
 
 ## Uninstall
@@ -97,8 +106,13 @@ kubectl delete application INSTANCE_NAME -n NAMESPACE
 
 A Helm-installed release is removed with `helm uninstall`, see [HELM.md](./HELM.md#uninstall). After
 `helm uninstall` the reporting secret stays; deleting an instance in the Cloud Console also deletes
-the reporting secret the console created. Either way the VoltDB volume stays, and the subscription
-itself is cancelled in the Cloud Marketplace console.
+the reporting secret the console created. Either way the VoltDB volume and the license Secret stay,
+and the subscription itself is cancelled in the Cloud Marketplace console. The Metering Agent
+created the license Secret, so the uninstall does not delete it. Delete it yourself:
+
+```bash
+kubectl -n NAMESPACE delete secret marketplace-license
+```
 
 ## Help with pipelines and Helm values
 
