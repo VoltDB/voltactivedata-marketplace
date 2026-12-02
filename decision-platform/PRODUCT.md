@@ -55,22 +55,17 @@ replacement before it passes.
 
 ## Billing
 
-Usage is metered in your cluster and reported to Google Cloud every minute: the CPU limit of each
-VoltSP, VoltDB and VMC pod, in vCPU-seconds, for every second the pod is running. The bill follows
-the sizes you chose on the deploy form.
+Usage is metered in your cluster and reported to Google Cloud: the CPU limit of each VoltSP, VoltDB
+and VMC pod, in vCPU-seconds, for every second the pod runs. The bill follows the sizes you chose on
+the deploy form, at the price on the listing's Pricing tab, and appears on your Google Cloud bill
+under this product's subscription.
 
-A running pod is billed even when it is not healthy. A VoltSP pod in CrashLoopBackOff, or a
-database that cannot start because its license has expired, still counts. A pod still waiting for a
-node (Pending) does not.
-
-The default click-to-deploy instance declares 6.5 vCPU: 2 for VoltSP, 4 for VoltDB and 0.5 for the
-VMC. At the listing's price of USD 0.0000587 per vCPU-second, that is about USD 1.37 per hour, or
-about USD 1,000 per month, plus the cost of the GKE cluster.
-
-The charges appear on your Google Cloud bill under this product's subscription. Only deleting the
-deployment stops usage reporting. Deleting it does not cancel the subscription, which is canceled
-in the Cloud Marketplace console. The database's volume survives deletion, with your data, until you
-remove it; [HELM.md](HELM.md#uninstall) explains why and gives the command.
+Billing continues until you delete the deployment. Nothing else stops it: not a pod that is
+unhealthy, such as VoltSP in CrashLoopBackOff or a database whose license has expired, and not
+canceling the subscription in the Cloud Marketplace console. Deleting the deployment does not cancel
+the subscription; cancel it in the Cloud Marketplace console. The database's volume survives
+deletion, with your data, until you remove it; [HELM.md](HELM.md#uninstall) explains why and gives
+the command.
 
 ## Documentation and support
 
