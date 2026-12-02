@@ -33,7 +33,8 @@ The instance is a Helm release named after it, so `helm upgrade` reconfigures it
 2. Check that the five pods are running: `kubectl -n NAMESPACE get pods`. The database takes one
    to two minutes on a first start; VoltSP waits for it.
 3. Read the VoltSP log to confirm the license loaded and the pipeline started:
-   `kubectl -n NAMESPACE logs deployment/volt-streams`.
+   `kubectl -n NAMESPACE logs deployment/volt-streams`. VoltSP and VoltDB stay in
+   `ContainerCreating` until the Metering Agent has written the license (see **Licensing**).
 4. Open the Volt Management Center. It is a service inside your cluster, not exposed to the
    internet; forward its port and open http://localhost:8080 in a browser:
    ```bash
@@ -48,10 +49,24 @@ The instance is a Helm release named after it, so `helm upgrade` reconfigures it
 
 ## Licensing
 
-The product needs a license issued by Volt for your purchase. Request it from
-`sales@voltactivedata.com`, quoting the order or entitlement id, and paste it into the deploy form's
-license field. One license covers VoltSP and VoltDB. Licenses carry an expiry date; request a
-replacement before it passes.
+The license is issued automatically; there is nothing to request or paste. After the install, the
+Metering Agent asks the Volt Control plane at `https://gcp-controlplane.voltactivedata.com` for a
+license for your entitlement and writes it into the Secret `marketplace-license`. One license
+covers VoltSP and VoltDB. Their pods wait in `ContainerCreating` until that Secret exists. The
+reason for a long wait is in the instance's events and in the Metering Agent log:
+
+```bash
+kubectl -n NAMESPACE describe application INSTANCE_NAME
+```
+
+```bash
+kubectl -n NAMESPACE logs deployment/metering-agent -c metering-agent
+```
+
+The license is valid for a few days and the Metering Agent renews it every day while the
+subscription is active, so a running instance survives a Control plane outage of at least a day.
+The cluster needs outbound HTTPS to `gcp-controlplane.voltactivedata.com`. When the subscription is
+canceled, renewal stops and VoltSP stops within three days.
 
 ## Billing
 

@@ -7,7 +7,8 @@ Helm chart in a public OCI repository. This page describes the Helm path.
 The product is three things in one chart: 
 **VoltSP**, the stream processing engine that runs your pipeline; 
 **VoltDB**, the database, run by its operator; and the 
-**Volt Management Center (VMC)**, the web console for the database. One license covers all of them.
+**Volt Management Center (VMC)**, the web console for the database. One license covers all of them,
+and the product fetches it itself.
 
 Billing is the same on both paths. Usage is reported through the reporting secret that Google Cloud
 Marketplace creates for your entitlement, and the chart reads that secret however it was installed.
@@ -16,7 +17,7 @@ Marketplace creates for your entitlement, and the chart reads that secret howeve
 
 | | Click to deploy | Helm |
 |---|---|---|
-| What you can configure | The deploy form: instance name, namespace, license, CPU and memory of the VoltSP pod and of the VoltDB node | Every value in the chart |
+| What you can configure | The deploy form: instance name, namespace, CPU and memory of the VoltSP pod and of the VoltDB node | Every value in the chart |
 | Pipeline and schema | A demonstration pipeline that writes one event per second into a one-table demonstration schema | Your pipeline, your schema |
 | Pods | One VoltSP pod, a one-node VoltDB cluster, the VMC; no autoscaling | Replica counts, node count and autoscaling as you set them |
 | Reconfiguration | `helm upgrade` from this chart, see **Upgrade** | `helm upgrade` |
@@ -27,8 +28,9 @@ The deploy form is deliberately small. Use Helm for anything beyond a first look
 ## Prerequisites
 
 - A purchased entitlement for the product on Google Cloud Marketplace.
-- A **Volt license file**. Request it from `sales@voltactivedata.com`, quoting the order or
-  entitlement id for your purchase. One file licenses VoltSP and VoltDB; neither starts without it.
+- **Outbound HTTPS from the cluster to `gcp-controlplane.voltactivedata.com`.** You do not need a
+  Volt license file: the Metering Agent fetches the license from the Volt Control plane, see
+  **Licensing** below.
 - A **GKE cluster in a project linked to the billing account you bought the product with.** That
   link is what gives the cluster access to the product's images: they live in Google's Marketplace
   registry at `gcr.io/cloud-marketplace/voltactivedata-public/volt-active-data`, and
@@ -105,7 +107,6 @@ helm install voltdp \
   --version PRODUCT_VERSION \
   --namespace voltdp \
   --set metering-agent.reporting.secretName=REPORTING_SECRET_NAME \
-  --set-file volt-streams.streaming.licenseXMLFile=license.xml \
   --values my-values.yaml
 ```
 
@@ -114,10 +115,8 @@ helm install voltdp \
   fails with "not found". The chart version and the product version are the same number, and the
   chart's image defaults point at that version of the images.
 - `REPORTING_SECRET_NAME` is the Secret from step 2, in the same namespace as the release.
-- `license.xml` is the license file Volt issued for your purchase. Use `--set-file`, which reads
-  the file as it is — no reformatting, no escaping. The same file licenses VoltDB; the chart copies
-  it into the Secret the database reads. Without a license the install stops with
-  "License has not been provided".
+- No license is passed. A license value (`licenseXMLFile`) makes the install stop with an error
+  that says the product is licensed only through the Control plane.
 - `my-values.yaml` is optional on the first install. Without it you get the demonstration pipeline,
   which writes one generated event per second into the `events` table of the demonstration schema,
   and a one-node VoltDB cluster. See **Configuration** below.
@@ -136,6 +135,18 @@ kubectl -n voltdp get pods
 Five pods reach `Running` and `Ready`: `volt-streams-…`, `metering-agent-…`, `voltdb-operator-…`,
 `voltdb-cluster-0` and `voltdb-vmc-…`. The database takes one to two minutes on a first start.
 
+VoltSP and the database pod first wait in `ContainerCreating` until the Metering Agent has written
+the license into the Secret `marketplace-license`. The reason for a long wait is in the events
+and in the Metering Agent log:
+
+```bash
+kubectl -n voltdp describe application voltdp
+```
+
+```bash
+kubectl -n voltdp logs deployment/metering-agent -c metering-agent
+```
+
 VoltSP and the database start at the same time, and VoltSP keeps trying its first connection every
 `client.connectRetryDelay` for up to `client.connectTimeout` of the pipeline's `voltdb-client`
 resource (5 seconds and 10 minutes in the chart's pipeline), so the pipeline connects the moment
@@ -147,16 +158,10 @@ kubectl -n voltdp logs deployment/volt-streams
 ```
 
 VoltSP logs the license it loaded, including how long it has left, and then the pipeline it
-started. Without a valid license VoltSP exits at startup, so a VoltSP pod in `CrashLoopBackOff` is
-usually a licensing problem. The log of the failed start states the cause — an expired license, or
-an XML that lost characters on the way in:
+started. If the VoltSP pod restarts, the log of the failed start states the cause:
 
 ```bash
 kubectl -n voltdp logs deployment/volt-streams --previous
-```
-
-```bash
-kubectl -n voltdp logs deployment/metering-agent
 ```
 
 The demonstration pipeline writes into the database. Count its rows:
@@ -306,26 +311,18 @@ Storage bucket through the GCS FUSE CSI driver) under `/volt-apps`.
 
 ### Licensing
 
-One Volt license covers VoltSP and VoltDB, and one value carries it. VoltSP accepts a license in
-one of two ways; Marketplace deployments support only the first:
+The product is licensed only through the Volt Control plane. The Metering Agent sends your
+entitlement to `https://gcp-controlplane.voltactivedata.com`, receives a license for it and writes
+it into the Secret `marketplace-license`. VoltSP (`volt-streams.streaming.licenseSecretName`) and
+VoltDB (`voltdb.cluster.clusterInit.licenseSecretRefName`) read that Secret. One license covers both.
 
-- `volt-streams.streaming.licenseXMLFile` — the license Volt issued for your purchase. This is what
-  both install paths use, and what the database reads too: the chart copies it into the
-  `voltdb-license` Secret. Supply it with `--set-file`, as above.
-- `volt-streams.streaming.licenseServer` — runtime licensing, where VoltSP asks the in-cluster
-  Metering Agent for a license. Not supported in Marketplace deployments; leave it empty.
+The license is valid for a few days. The Metering Agent renews it every day while the subscription
+is active, so a running release survives a Control plane outage of at least a day. When the
+subscription is canceled, renewal stops and VoltSP stops within three days.
 
-The license carries an expiry date, and nothing renews it. VoltSP and VoltDB stop when it passes.
-Request a replacement from `sales@voltactivedata.com` and apply it without downtime:
-
-```bash
-helm upgrade voltdp \
-  oci://us-docker.pkg.dev/voltactivedata-public/charts/vsp-marketplace \
-  --version PRODUCT_VERSION \
-  --namespace voltdp \
-  --reset-then-reuse-values \
-  --set-file volt-streams.streaming.licenseXMLFile=new-license.xml
-```
+Leave `volt-streams.streaming.licenseXMLFile`, `volt-streams.streaming.licenseServer` and
+`voltdb.cluster.config.licenseXMLFile` empty. A license file makes the install stop with an error.
+To run with your own Volt license, install the upstream VoltSP and VoltDB charts instead.
 
 ### Values to leave alone
 
@@ -348,13 +345,26 @@ helm upgrade voltdp \
   --values my-values.yaml
 ```
 
-`--reset-then-reuse-values` keeps every value the release was installed with — the license, the
-reporting secret name and, for an instance deployed from the Cloud Console, the sizes set on the
+`--reset-then-reuse-values` keeps every value the release was installed with — the reporting secret
+name and, for an instance deployed from the Cloud Console, the sizes set on the
 form — and takes the new chart version's defaults, including its images. Pass `--values` or `--set`
 only for what you change. Do not use `--reuse-values` for a version upgrade: it also keeps the
 previous version's chart defaults, so the images stay at the old version. Without either flag Helm
-starts from the chart's defaults alone, the license is missing, and the upgrade stops with
-"License has not been provided".
+starts from the chart's defaults alone and the reporting secret name is missing.
+
+**Upgrading from a release that was installed with a license file** (product versions before the
+Control plane licensing) keeps that license value through `--reset-then-reuse-values`, and the new
+chart then stops the upgrade with an error about `licenseXMLFile`. Remove the value in the same
+upgrade:
+
+```bash
+helm upgrade voltdp \
+  oci://us-docker.pkg.dev/voltactivedata-public/charts/vsp-marketplace \
+  --version NEW_PRODUCT_VERSION \
+  --namespace voltdp \
+  --reset-then-reuse-values \
+  --set volt-streams.streaming.licenseXMLFile=null
+```
 
 **An instance deployed from the Cloud Console is a Helm release too**, named after the instance and
 living in the namespace you chose on the form. Upgrade or reconfigure it with the command above,
@@ -387,8 +397,10 @@ This removes the release: VoltSP, the Metering Agent, the VoltDB operator, the V
 together with their owner, whether or not the operator is still running. Usage reporting stops when
 the pods stop; the entitlement itself is cancelled in the Marketplace console, not here.
 
-Two things stay behind on purpose:
+Three things stay behind on purpose:
 
+- **The license Secret `marketplace-license`.** The Metering Agent created it, not Helm. Delete it
+  with `kubectl -n voltdp delete secret marketplace-license`.
 - **The reporting secret.** Marketplace created it, and you need it again to reinstall into the same
   namespace.
 - **The VoltDB volume, with your data.** The persistent volume claim is not in the chain of owned
