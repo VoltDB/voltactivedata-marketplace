@@ -266,15 +266,13 @@ Center** above.
 ### What is billed
 
 The Metering Agent reports the CPU limit of the VoltSP, VoltDB and VMC containers, in
-vCPU-seconds, for every second their pods run. The price per vCPU-second is on the listing's
+vCPU-seconds, for every second their pods run, whether or not they are ready: billing follows the
+CPU limits, not how busy or healthy the pods are. The price per vCPU-second is on the listing's
 Pricing tab.
 
-Billing continues until you uninstall the release. Nothing else stops it:
-
-- a pod that is not ready, such as VoltSP in CrashLoopBackOff or a database whose license has
-  expired;
-- canceling the order in the Cloud Marketplace console;
-- scaling VoltSP and VoltDB to 0, as described below, which still leaves the VMC's half core.
+Canceling the subscription in the Cloud Marketplace console does not affect the release: as long as
+it is running, it is billed. To stop the charges, uninstall it; scaling VoltSP and VoltDB to 0, as
+described below, still leaves the VMC billed.
 
 ### Stopping a product
 

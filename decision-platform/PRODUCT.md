@@ -56,16 +56,15 @@ replacement before it passes.
 ## Billing
 
 Usage is metered in your cluster and reported to Google Cloud: the CPU limit of each VoltSP, VoltDB
-and VMC pod, in vCPU-seconds, for every second the pod runs. The bill follows the sizes you chose on
-the deploy form, at the price on the listing's Pricing tab, and appears on your Google Cloud bill
-under this product's subscription.
+and VMC pod, in vCPU-seconds, for every second the pod runs, whether or not it is healthy. The bill
+follows the sizes you chose on the deploy form, at the price on the listing's Pricing tab, and
+appears on your Google Cloud bill under this product's subscription.
 
-Billing continues until you delete the deployment. Nothing else stops it: not a pod that is
-unhealthy, such as VoltSP in CrashLoopBackOff or a database whose license has expired, and not
-canceling the subscription in the Cloud Marketplace console. Deleting the deployment does not cancel
-the subscription; cancel it in the Cloud Marketplace console. The database's volume survives
-deletion, with your data, until you remove it; [HELM.md](HELM.md#uninstall) explains why and gives
-the command.
+Canceling the subscription in the Cloud Marketplace console does not affect your use of the
+product: as long as the deployment is running, it is billed. To stop the charges, delete the
+deployment. The database's volume survives deletion, with your data, until you remove it;
+[HELM.md](https://github.com/VoltDB/voltactivedata-marketplace/blob/main/decision-platform/HELM.md#uninstall)
+explains why and gives the command.
 
 ## Documentation and support
 
