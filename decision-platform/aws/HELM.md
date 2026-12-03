@@ -56,7 +56,8 @@ for tool in aws kubectl eksctl helm; do
 done
 helm_version="$(helm version --template '{{.Version}}')"
 case "$helm_version" in
-  v3.[0-7].*) echo "FAIL: Helm $helm_version cannot pull from an OCI registry; use 3.8 or later"; exit 1 ;;
+  v3.[0-7].*) echo "FAIL: Helm $helm_version cannot pull from an OCI registry; use 3.14 or later"; exit 1 ;;
+  v3.[89].*|v3.1[0-3].*) echo "FAIL: Helm $helm_version has no --reset-then-reuse-values, which upgrades need; use 3.14 or later"; exit 1 ;;
 esac
 
 echo "==> AWS identity (the subscribed account)"
@@ -134,10 +135,12 @@ echo "==> Done. Next: step 4, helm install"
   - a default StorageClass that provisions EBS volumes, for example through the Amazon EBS CSI
     driver add-on. VoltDB keeps its data on a persistent volume. `kubectl get storageclass` must
     show one class marked `(default)`.
-- **Tools:** the AWS CLI, `kubectl` pointed at the cluster, `eksctl`, and Helm 3.8 or later. Earlier
-  Helm versions cannot pull from an OCI registry.
-- **Set AWS_PROFILE**
-  use `export AWS_PROFILE=NAME` that follows your ~/.aws/config
+- **Tools:** the AWS CLI, `kubectl` pointed at the cluster, `eksctl`, and Helm 3.14 or later. Helm
+  3.8 is the first version that pulls from an OCI registry, and the upgrade commands on this page
+  use `--reset-then-reuse-values`, added in Helm 3.14.
+- **AWS profile:** if the subscribed account is not your default AWS CLI profile, select it with
+  `export AWS_PROFILE=NAME`, where `NAME` is a profile in `~/.aws/config`. The commands below use
+  it.
 
 Point `kubectl` at the cluster:
 
@@ -223,7 +226,7 @@ helm install volt \
   --values my-values.yaml
 ```
 
-- `PRODUCT_VERSION` is the version shown on the launch page, for example `1.1.42`.
+- `PRODUCT_VERSION` is the version shown on the launch page, for example `1.2.9`.
 - `volt-license.xml` is the license file Volt issued for your subscription. Use `--set-file`, which
   reads the file as it is. The same file licenses VoltDB; the chart copies it into the Secret the
   database reads.
@@ -445,9 +448,12 @@ helm upgrade volt \
   oci://709825985650.dkr.ecr.us-east-1.amazonaws.com/volt-active-data-v4sd-test/volt-active-decision-platform \
   --version PRODUCT_VERSION \
   --namespace volt \
-  --reuse-values \
+  --reset-then-reuse-values \
   --set-file volt-streams.streaming.licenseXMLFile=new-volt-license.xml
 ```
+
+`PRODUCT_VERSION` is the version the release runs now; `helm list --namespace volt` shows it in
+the chart name. To move to a new version at the same time, see **Upgrade**.
 
 `volt-streams.streaming.licenseServer` (a license served at run time) is not available yet. Leave
 it empty.
@@ -471,12 +477,18 @@ helm upgrade volt \
   oci://709825985650.dkr.ecr.us-east-1.amazonaws.com/volt-active-data-v4sd-test/volt-active-decision-platform \
   --version NEW_PRODUCT_VERSION \
   --namespace volt \
-  --reuse-values
+  --reset-then-reuse-values
 ```
 
-A new chart version also moves the images to that version. Log in to the registry first (step 3);
-the login expires after 12 hours. The install check from step 4 runs again before the upgrade, so
-an upgrade fails while the subscription is cancelled.
+`--reset-then-reuse-values` keeps every value the release was installed with, including the
+license and your own settings, and takes the new chart version's defaults, including its images.
+Pass `--values` or `--set` only for what you change. Do not use `--reuse-values` for a version
+upgrade: it also keeps the previous version's chart defaults, so the images stay at the old
+version. Without either flag Helm starts from the chart's defaults alone, and the license is
+missing.
+
+Log in to the registry first (step 3); the login expires after 12 hours. The install check from
+step 4 runs again before the upgrade, so an upgrade fails while the subscription is cancelled.
 
 ## Uninstall
 
