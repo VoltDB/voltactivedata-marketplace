@@ -236,12 +236,22 @@ helm install volt \
 
 Before Helm creates anything, a short check runs: a Job (`metering-agent-install-gate`) sends one
 usage record of 0 to AWS Marketplace under the `metering-agent` service account. It bills nothing.
-If the subscription or the service account is missing, the Job fails and Helm stops the install
-with an error about a failed pre-install hook. Read the cause in the Job's log:
+If the check fails, Helm stops the install with an error that starts with `failed pre-install`, and
+nothing but the Job is created. Where the cause is depends on what is wrong:
 
-```bash
-kubectl -n volt logs job/metering-agent-install-gate
-```
+- **No service account `metering-agent` in the namespace.** The Job cannot create its pod, so it
+  has no log. Helm fails only after about 5 minutes, with `timed out waiting for the condition`.
+  The cause, `serviceaccount "metering-agent" not found`, is in the Job's events:
+  ```bash
+  kubectl -n volt describe job metering-agent-install-gate
+  ```
+- **Anything else**, such as the subscription, the IAM role or the network. The Job fails within
+  seconds, and its log states the cause:
+  ```bash
+  kubectl -n volt logs job/metering-agent-install-gate
+  ```
+  `configuration incomplete` with `missing: ["AWS region"]` means that the service account has no
+  IAM role: the region reaches the pod together with the role. Run step 2 again.
 
 Fix the cause (step 2, or the subscription). Then remove the failed release with `--no-hooks` and
 run the same `helm install` again:
@@ -264,7 +274,14 @@ kubectl -n volt delete job voltdb-cleanup \
 
 Without `--set-file` the install succeeds, but VoltSP and VoltDB do not start: the chart's default
 license is a placeholder. Helm's notes after the install say so. Add the license with
-`helm upgrade`, see **Licensing**.
+`helm upgrade`, see **Licensing**. Until then:
+
+- the VoltSP pod restarts in a loop (`CrashLoopBackOff`) and is not billed;
+- the VoltDB pod stays `Running` but not ready while it retries the start, and it is billed for that
+  time.
+
+VoltDB saves its license on its volume. If the volume of an earlier install is still there (see
+**Uninstall**), VoltDB starts with the saved license even without `--set-file`.
 
 The release name (`volt` above) names the Helm release only. The Kubernetes objects inside it have
 fixed names (`volt-streams`, `metering-agent`, `voltdb-cluster`, `voltdb-vmc`, `voltdb-operator`),
@@ -288,8 +305,11 @@ kubectl -n volt logs deployment/volt-streams
 ```
 
 VoltSP logs the license it loaded, with its remaining time, and then the pipeline it started.
-VoltSP stays `NotReady` until it has a valid license, so a VoltSP pod that never becomes ready
-usually has a license problem, and its log states the cause.
+`Ready` on the VoltSP pod means only that the process runs, so look for the started pipeline in
+this log. Without a valid license VoltSP exits, and the pod restarts in a loop
+(`CrashLoopBackOff`). Read the log of the failed run with `--previous`. A file that is not a license
+gives `Content is not allowed in prolog`, followed by errors about a remote license server; the
+cause is the license file, not a server.
 
 ```bash
 kubectl -n volt logs deployment/metering-agent
@@ -490,6 +510,14 @@ missing.
 Log in to the registry first (step 3); the login expires after 12 hours. The install check from
 step 4 runs again before the upgrade, so an upgrade fails while the subscription is cancelled.
 
+When the images change, Kubernetes starts each new VoltSP pod before it stops an old one. The
+cluster needs free CPU for one more VoltSP pod, 4 vCPU by default. Without it the new pod stays
+`Pending` with `Insufficient cpu`, and the old pod keeps running the old version:
+
+```bash
+kubectl -n volt get pods
+```
+
 ## Uninstall
 
 ```bash
@@ -503,9 +531,10 @@ itself is cancelled in AWS Marketplace, not here.
 
 Three things stay behind:
 
-- **The VoltDB volume, with your data.** A StatefulSet does not delete the volume claims it
-  created, and the chart turns the operator's finalizer off (see **Values to leave alone**). To
-  delete the volume and its data, after the database pod is gone:
+- **The VoltDB volume, with your data and the license.** A StatefulSet does not delete the volume
+  claims it created, and the chart turns the operator's finalizer off (see **Values to leave
+  alone**). A reinstall in the same namespace uses the volume again. To delete the volume and its
+  data, after the database pod is gone:
   ```bash
   kubectl -n volt delete pvc \
     --selector=voltdb-cluster-name=voltdb-cluster
