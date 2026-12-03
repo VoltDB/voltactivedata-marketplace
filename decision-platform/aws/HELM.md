@@ -504,8 +504,9 @@ helm upgrade volt \
 license and your own settings, and takes the new chart version's defaults, including its images.
 Pass `--values` or `--set` only for what you change. Do not use `--reuse-values` for a version
 upgrade: it also keeps the previous version's chart defaults, so the images stay at the old
-version. Without either flag Helm starts from the chart's defaults alone, and the license is
-missing.
+version. Without either flag, Helm reuses the previous values only when you pass no `--values` or
+`--set`. With any of them, it starts from the chart's defaults and what you pass, and drops the
+values you do not pass again, the license among them.
 
 Log in to the registry first (step 3); the login expires after 12 hours. The install check from
 step 4 runs again before the upgrade, so an upgrade fails while the subscription is cancelled.
