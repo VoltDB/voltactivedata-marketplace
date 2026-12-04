@@ -341,6 +341,10 @@ VoltSP, VoltDB and VMC pod declares (its CPU limit, or its request when no limit
 second the pod runs, and reports the total to AWS Marketplace once per hour. The VoltDB operator
 and the metering agent are not billed. The charges appear on your AWS bill under this product.
 
+Each installation has its own metering agent. It bills only the VoltSP, VoltDB and VMC pods of its
+own release, in its own namespace; other pods in the namespace or the cluster are not billed. Two
+installations in one AWS account report their usage separately.
+
 So the bill follows the sizes you set: 4 vCPU for VoltSP, 2 vCPU per VoltDB node and half a vCPU for
 the VMC by default. A product with 0 pods is not billed, see **Stopping a product**.
 
@@ -558,6 +562,8 @@ Deleting the namespace deletes the volume claim and the ConfigMap too.
 
 - **One release per namespace.** The Kubernetes object names are fixed, so a second release in the
   same namespace collides with the first.
+- **A second installation goes into another namespace or cluster**, with its own service account
+  `metering-agent` from step 2 and free CPU for its own pods. It has its own metering agent.
 - **The service account `metering-agent` must be in the release's namespace**, with the IAM role
   from step 2.
 - **The metering agent must reach the AWS Marketplace Metering Service** in the cluster's region,
