@@ -280,9 +280,6 @@ license is a placeholder. Helm's notes after the install say so. Add the license
 - the VoltDB pod stays `Running` but not ready while it retries the start, and it is billed for that
   time.
 
-VoltDB saves its license on its volume. If the volume of an earlier install is still there (see
-**Uninstall**), VoltDB starts with the saved license even without `--set-file`.
-
 The release name (`volt` above) names the Helm release only. The Kubernetes objects inside it have
 fixed names (`volt-streams`, `metering-agent`, `voltdb-cluster`, `voltdb-vmc`, `voltdb-operator`),
 because VoltSP reaches the database at a fixed address. So one namespace holds one release.
@@ -504,9 +501,7 @@ helm upgrade volt \
 license and your own settings, and takes the new chart version's defaults, including its images.
 Pass `--values` or `--set` only for what you change. Do not use `--reuse-values` for a version
 upgrade: it also keeps the previous version's chart defaults, so the images stay at the old
-version. Without either flag, Helm reuses the previous values only when you pass no `--values` or
-`--set`. With any of them, it starts from the chart's defaults and what you pass, and drops the
-values you do not pass again, the license among them.
+version.
 
 Log in to the registry first (step 3); the login expires after 12 hours. The install check from
 step 4 runs again before the upgrade, so an upgrade fails while the subscription is cancelled.

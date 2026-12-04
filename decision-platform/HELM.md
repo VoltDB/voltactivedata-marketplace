@@ -358,10 +358,9 @@ helm upgrade voltdp \
 name and, for an instance deployed from the Cloud Console, the sizes set on the
 form — and takes the new chart version's defaults, including its images. Pass `--values` or `--set`
 only for what you change. Do not use `--reuse-values` for a version upgrade: it also keeps the
-previous version's chart defaults, so the images stay at the old version. Without either flag, Helm
-reuses the previous values only when you pass no `--values` or `--set`. With any of them, as in the
-command above, it starts from the chart's defaults and what you pass, and the reporting secret name
-is missing.
+previous version's chart defaults, so the images stay at the old version. Without either flag, an
+upgrade with `--values` or `--set` starts from the chart's defaults and what you pass, and the
+reporting secret name is missing.
 
 **Upgrading from a release that was installed with a license file** (product versions before the
 Control plane licensing) keeps that license value through `--reset-then-reuse-values`, and the new
