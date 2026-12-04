@@ -50,7 +50,7 @@ The instance is a Helm release named after it, so `helm upgrade` reconfigures it
 ## Licensing
 
 The license is issued automatically; there is nothing to request or paste. After the install, the
-Metering Agent asks the Volt Control plane at `https://gcp-controlplane.voltactivedata.com` for a
+Metering Agent asks the Volt Control Plane at `https://gcp-controlplane.voltactivedata.com` for a
 license for your entitlement and writes it into the Secret `marketplace-license`. One license
 covers VoltSP and VoltDB. Their pods wait in `ContainerCreating` until that Secret exists. The
 reason for a long wait is in the instance's events and in the Metering Agent log:
@@ -64,7 +64,7 @@ kubectl -n NAMESPACE logs deployment/metering-agent -c metering-agent
 ```
 
 The license is valid for a few days and the Metering Agent renews it every day while the
-subscription is active, so a running instance survives a Control plane outage of at least a day.
+subscription is active, so a running instance survives a Control Plane outage of at least a day.
 The cluster needs outbound HTTPS to `gcp-controlplane.voltactivedata.com`. When the subscription is
 canceled, renewal stops and VoltSP stops within three days.
 

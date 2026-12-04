@@ -322,7 +322,7 @@ second the pod runs, and reports the total to AWS Marketplace once per hour. The
 and the metering agent are not billed. The charges appear on your AWS bill under this product.
 
 So the bill follows the sizes you set: 4 vCPU for VoltSP, 2 vCPU per VoltDB node and half a vCPU for
-the VMC by default. A product with 0 pods is not billed, see **Stopping a product**.
+the VMC by default. A product with 0 pods is not billed, see **Stopping a component**.
 
 Usage is billed while the pods run. Cancelling the subscription does not stop the pods; uninstall
 the release to stop them, see **Uninstall**.
@@ -407,9 +407,9 @@ Your pipeline reaches the database at `voltdb-cluster-client:21212` inside the n
 The VMC is on by default and is billed like the other pods, at half a vCPU; size it with
 `voltdb.vmc.resources`.
 
-### Stopping a product
+### Stopping a component
 
-The pod count stops a product. `voltdb.cluster.clusterSpec.replicas: 0` stops the database and its
+The pod count stops a component. `voltdb.cluster.clusterSpec.replicas: 0` stops the database and its
 billing, and keeps its configuration and its volume. `volt-streams.replicaCount: 0` does the same for
 VoltSP. Set the count back and run `helm upgrade` to start again.
 
