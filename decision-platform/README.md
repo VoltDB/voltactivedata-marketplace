@@ -39,7 +39,7 @@ Both paths install the same chart and the same images, and both are billed the s
   Its name is the `metering-agent.reporting.secretName` value.
 - **Outbound HTTPS from the cluster to `gcp-controlplane.voltactivedata.com`.** You do not need a
   Volt license file. The Metering Agent fetches the license for your entitlement from the Volt
-  Control plane, writes it into the Secret `marketplace-license`, and renews it every day while the
+  Control Plane, writes it into the Secret `marketplace-license`, and renews it every day while the
   subscription is active. VoltSP and VoltDB wait in `ContainerCreating` until that Secret exists.
   See [PRODUCT.md](./PRODUCT.md#licensing).
 
