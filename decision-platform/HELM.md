@@ -2,7 +2,8 @@
 
 The Volt Active Decision Platform is published from one build in two forms: as a Google Cloud
 Marketplace Kubernetes application (the **Deploy** button in the Cloud Console) and as the same
-Helm chart in a public OCI repository. This page describes the Helm path.
+Helm chart in a public OCI repository. The **Deploy** button installs
+a demonstration pipeline and schema with a handful of sizing options, while Helm gives you your own pipeline, your own schema, and every value in the chart. This page describes the Helm path.
 
 The product is three things in one chart: 
 **VoltSP**, the stream processing engine that runs your pipeline; 
@@ -17,21 +18,25 @@ Marketplace creates for your entitlement, and the chart reads that secret howeve
 
 | | Click to deploy | Helm |
 |---|---|---|
-| What you can configure | The deploy form: instance name, namespace, CPU and memory of the VoltSP pod and of the VoltDB node | Every value in the chart |
+| What you can configure | The deploy form: instance name, namespace, and the CPU and memory of the VoltSP pod and of the VoltDB node | Every value in the chart |
 | Pipeline and schema | A demonstration pipeline that writes one event per second into a one-table demonstration schema | Your pipeline, your schema |
-| Pods | One VoltSP pod, a one-node VoltDB cluster, the VMC; no autoscaling | Replica counts, node count and autoscaling as you set them |
-| Reconfiguration | `helm upgrade` from this chart, see **Upgrade** | `helm upgrade` |
+| Pods | One VoltSP pod, a one-node VoltDB cluster, and the VMC; no autoscaling | Replica counts, node count, and autoscaling as you set them |
+| Reconfiguration | `helm upgrade` from this chart (see **Upgrade**) | `helm upgrade` |
 | Helm release | Yes. The Marketplace deployer installs the chart as a Helm release named after the instance | A normal Helm release |
 
 The deploy form is deliberately small. Use Helm for anything beyond a first look.
 
+The following sections explain how to install one release into one namespace of your cluster. After the prerequisites, Steps 1 through 4
+cover the installation in order: create the namespace, get the reporting secret, install the chart,
+and check the deployment.
+
 ## Prerequisites
 
-- A purchased entitlement for the product on Google Cloud Marketplace.
-- **Outbound HTTPS from the cluster to `gcp-controlplane.voltactivedata.com`.** You do not need a
-  Volt license file: the Metering Agent fetches the license from the Volt Control plane, see
-  **Licensing** below.
-- A **GKE cluster in a project linked to the billing account you bought the product with.** That
+- A **purchased entitlement** for the product on Google Cloud Marketplace.
+- **Outbound HTTPS** from the cluster to `gcp-controlplane.voltactivedata.com`. You do not need a
+  Volt license file: the Metering Agent fetches the license from the Volt Control Plane (see
+  **Licensing** below).
+- A **GKE cluster** in a project linked to the billing account you bought the product with. That
   link is what gives the cluster access to the product's images: they live in Google's Marketplace
   registry at `gcr.io/cloud-marketplace/voltactivedata-public/volt-active-data`, and
   the chart points there, so your cluster pulls them directly — you do not copy images or create a
@@ -45,9 +50,8 @@ The deploy form is deliberately small. Use Helm for anything beyond a first look
       --location LOCATION \
       --project PROJECT
   ```
-- Helm 3, version 3.14 or later. Helm 3.8 is the first version that pulls from an OCI repository,
-  and the upgrade commands on this page use `--reset-then-reuse-values`, added in Helm 3.14. Helm 4
-  is not supported yet.
+- Helm 3, version 3.14 or later. The upgrade commands on this page use `--reset-then-reuse-values`, added in Helm 3.14. 
+  Helm 4 is not supported yet.
 - The **Application CRD** on the cluster, installed once per cluster:
   ```bash
   kubectl apply -f https://raw.githubusercontent.com/GoogleCloudPlatform/marketplace-k8s-app-tools/master/crd/app-crd.yaml
@@ -61,7 +65,7 @@ The deploy form is deliberately small. Use Helm for anything beyond a first look
 
 The chart repository itself is public. Pulling the chart needs no authentication.
 
-## 1. Create the namespace
+## Step 1: Create the namespace
 
 Everything below goes into one namespace: the reporting secret, the release, and the pods.
 
@@ -72,24 +76,29 @@ kubectl create namespace voltdp
 `voltdp` is an example — use any name you like. This page uses it throughout, so substitute yours
 in the commands that follow.
 
-## 2. Get the reporting secret
+## Step 2: Get the reporting secret
 
-The reporting secret is the only per-customer input. Google Cloud Marketplace creates it; we never
-issue one. It must live in the namespace you just created, because a Secret is only visible to pods
+The reporting secret is the only per-customer input. Google Cloud Marketplace creates it; Volt never
+issues one. It must live in the namespace you just created, because a Secret is only visible to pods
 in its own namespace.
 
 1. Open the product in the Cloud Console and choose **Deploy via command line** on the purchased
    entitlement.
-2. Run the command the console shows (`kubectl apply -f service-account-key.yaml`) in the namespace
-   from step 1. The manifest names no namespace, so add `-n voltdp`. It creates a Secret with three
-   keys: `consumer-id`, `entitlement-id`, and `reporting-key`.
+2. Run the command that the console shows, with one addition. The console shows
+   `kubectl apply -f service-account-key.yaml`, but the manifest names no namespace, so add
+   `-n voltdp` to use the namespace from Step 1:
+   ```bash
+   kubectl apply -f service-account-key.yaml -n voltdp
+   ```
+   The command creates a Secret with three keys: `consumer-id`, `entitlement-id`, and
+   `reporting-key`.
 3. Note the Secret's name (`metadata.name` in the manifest, for example
    `volt-active-data-license-1234`). Despite the name, it is the reporting secret, not your Volt
    license. You pass it to Helm in the next step.
 
-If you already deployed this product from the console, do not install into its namespace: that
+If you already deployed this product from the Cloud Console, do not install into its namespace: that
 instance already is the Helm release of its namespace (see **Rules and limits**). Reconfigure it
-with `helm upgrade` instead, see **Upgrade**; its namespace already holds the reporting secret.
+with `helm upgrade` instead (see **Upgrade**); its namespace already holds the reporting secret.
 
 Check what you have:
 
@@ -100,7 +109,7 @@ kubectl -n voltdp get secret REPORTING_SECRET_NAME -o jsonpath='{.data}' | tr ',
 All three keys must be present. The Metering Agent reports usage with `consumer-id` and
 `reporting-key`, and reads `entitlement-id` to identify your purchase.
 
-## 3. Install
+## Step 3: Install
 
 ```bash
 helm install voltdp \
@@ -124,26 +133,33 @@ helm install voltdp \
     --format='value(tags)'
   ```
   Run it with an account of the project your cluster runs in.
-- `REPORTING_SECRET_NAME` is the Secret from step 2, in the same namespace as the release.
+- `REPORTING_SECRET_NAME` is the Secret from Step 2, in the same namespace as the release.
 - No license is passed. A license value (`licenseXMLFile`) makes the install stop with an error
-  that says the product is licensed only through the Control plane.
+  that says the product is licensed only through the Control Plane.
 - `my-values.yaml` is optional on the first install. Without it you get the demonstration pipeline,
   which writes one generated event per second into the `events` table of the demonstration schema,
   and a one-node VoltDB cluster. See **Configuration** below.
 
-The release name (`voltdp` above) is yours to choose too, and it names the Helm release only: the
+The release name (the first `voltdp` in the install command
+above) is separate from the namespace name, so it does not have to match the namespace from
+Step 1. It is yours to choose, too. It names the Helm release only: the
 Kubernetes objects inside it have fixed names (`volt-streams`, `metering-agent`, `voltdb-cluster`,
 `voltdb-vmc`, `voltdb-operator`), because VoltSP reaches the Metering Agent and the database at
 fixed addresses. That is why only one release fits in a namespace.
 
-## 4. Check the deployment
+## Step 4: Check the deployment
+
+This step assumes an installation with the chart's defaults, that is, without a `my-values.yaml`
+file, so the demonstration pipeline and a one-node database are running.
+
+List the pods:
 
 ```bash
 kubectl -n voltdp get pods
 ```
 
 Five pods reach `Running` and `Ready`: `volt-streams-…`, `metering-agent-…`, `voltdb-operator-…`,
-`voltdb-cluster-0` and `voltdb-vmc-…`. The database takes one to two minutes on a first start.
+`voltdb-cluster-0`, and `voltdb-vmc-…`. The database takes one to two minutes on a first start.
 
 VoltSP and the database pod first wait in `ContainerCreating` until the Metering Agent has written
 the license into the Secret `marketplace-license`. The reason for a long wait is in the events
@@ -162,6 +178,8 @@ VoltSP and the database start at the same time, and VoltSP keeps trying its firs
 resource (5 seconds and 10 minutes in the chart's pipeline), so the pipeline connects the moment
 the database listens and needs no restart. Until then its log shows "No connections to cluster";
 rows written in that window are retried by the sink's own `retry` settings.
+
+Follow the startup in the VoltSP log:
 
 ```bash
 kubectl -n voltdp logs deployment/volt-streams
@@ -185,7 +203,7 @@ back to this documentation.
 
 ### Open the Volt Management Center
 
-The VMC is the web console for the database cluster: tables, procedures, live statistics, the
+The VMC is the web console for the database cluster: tables, procedures, live statistics, and the
 `sqlcmd`-style query window. It runs as a Service inside the cluster and is not exposed outside it.
 Forward its port and open http://localhost:8080 in a browser:
 
@@ -203,7 +221,7 @@ the `volt-streams` key, and everything in the
 [VoltDB Helm chart](https://docs.voltactivedata.com/KubernetesAdmin/) under the `voltdb` key. The
 settings below are the ones most installations change. If you use an AI coding agent, the
 [`voltsp` and `volt-kubernetes` skills](https://github.com/VoltDB/volt-skills) walk it through
-pipeline, schema and Helm configuration — see the [README](./README.md).
+pipeline, schema, and Helm configuration — see the [README](./README.md).
 
 ```yaml
 # my-values.yaml
@@ -265,22 +283,23 @@ voltdb:
 ### VoltDB
 
 The chart installs a one-node cluster: `voltdb.cluster.clusterSpec.replicas: 1`, `kfactor: 0`, two
-sites per host, 2 CPU and 4Gi reserved and limited, a 10Gi volume, command log and automatic
-snapshots off. That is a demonstration database, not a durable one. For a real cluster raise the
-node count and `kfactor` together, size the nodes, and turn on the durability features you need in
-`voltdb.cluster.config.deployment`. The volume size cannot change after the first install.
+sites per host, 2 CPU cores and 4Gi reserved and limited, a 10Gi volume, and command log and
+automatic snapshots off. That is a demonstration database, not a durable one. For a real cluster
+raise the node count and `kfactor` together, size the nodes, and turn on the durability features
+you need in `voltdb.cluster.config.deployment`. The volume size cannot change after the first
+install.
 
 Your pipeline reaches the database at `voltdb-cluster-client:21212` inside the namespace, the
 address the demonstration pipeline uses; see the `voltdb-client` resource in the chart's default
 pipeline for the shape.
 
 The VMC is on by default and is billed like the other pods, at half a core; size it with
-`voltdb.vmc.resources`. It is only reachable by port-forwarding, see **Open the Volt Management
-Center** above.
+`voltdb.vmc.resources`. It is only reachable by port-forwarding (see **Open the Volt Management
+Center** above).
 
 ### What is billed
 
-The Metering Agent reports the CPU limit of the VoltSP, VoltDB and VMC containers, in
+The Metering Agent reports the CPU limit of the VoltSP, VoltDB, and VMC containers, in
 vCPU-seconds, for every second their pods run, whether or not they are ready: billing follows the
 CPU limits, not how busy or healthy the pods are. The price per vCPU-second is on the listing's
 Pricing tab.
@@ -289,23 +308,24 @@ Canceling the subscription in the Cloud Marketplace console does not uninstall t
 release is billed for as long as it runs. To stop the charges, uninstall it; scaling VoltSP and
 VoltDB to 0, as described below, still leaves the VMC billed.
 
-### Stopping a product
+### Stopping a component
 
-The node count is the switch. `voltdb.cluster.clusterSpec.replicas: 0` stops the database and the
-bill for it while keeping its configuration and its volume; `volt-streams.replicaCount: 0` does the
-same for VoltSP. With both at 0, the only pods left are the VoltDB operator, the Metering Agent and
-the VMC. Set the count back and `helm upgrade` to start again.
+The node count is the switch. Setting `voltdb.cluster.clusterSpec.replicas: 0` stops the database
+and the bill for it while keeping its configuration and its volume; setting
+`volt-streams.replicaCount: 0` does the same for VoltSP. With both at 0, the only pods left are the
+VoltDB operator, the Metering Agent, and the VMC. Set the count back and `helm upgrade` to start
+again.
 
 ### VoltSP pod size
 
 For the VoltSP pod the chart reserves 4 CPU cores and 5Gi, and sets the same values as limits. The
-VoltDB node is sized separately, see **VoltDB** above. Equal requests and
+VoltDB node is sized separately (see **VoltDB** above). Equal requests and
 limits give the pod Guaranteed quality of service: VoltSP is not throttled below what it reserved,
 and it is evicted only after pods that reserved less. Change both together. A request above its
 limit is rejected when the pod is created, and a limit well above the request lets VoltSP burst
 into memory the node has not reserved for it, which ends in an eviction under node pressure.
 
-### Replicas, workers and autoscaling
+### Replicas, workers, and autoscaling
 
 `replicaCount` is 1 and autoscaling is off by default. Enabling autoscaling creates a
 HorizontalPodAutoscaler that then controls the replica count.
@@ -321,16 +341,16 @@ Storage bucket through the GCS FUSE CSI driver) under `/volt-apps`.
 
 ### Licensing
 
-The product is licensed only through the Volt Control plane. The Metering Agent sends your
-entitlement to `https://gcp-controlplane.voltactivedata.com`, receives a license for it and writes
+The product is licensed only through the Volt Control Plane. The Metering Agent sends your
+entitlement to `https://gcp-controlplane.voltactivedata.com`, receives a license for it, and writes
 it into the Secret `marketplace-license`. VoltSP (`volt-streams.streaming.licenseSecretName`) and
 VoltDB (`voltdb.cluster.clusterInit.licenseSecretRefName`) read that Secret. One license covers both.
 
 The license is valid for a few days. The Metering Agent renews it every day while the subscription
-is active, so a running release survives a Control plane outage of at least a day. When the
+is active, so a running release survives a Control Plane outage for at least a day. When the
 subscription is canceled, renewal stops and VoltSP stops within three days.
 
-Leave `volt-streams.streaming.licenseXMLFile`, `volt-streams.streaming.licenseServer` and
+Leave `volt-streams.streaming.licenseXMLFile`, `volt-streams.streaming.licenseServer`, and
 `voltdb.cluster.config.licenseXMLFile` empty. A license file makes the install stop with an error.
 To run with your own Volt license, install the upstream VoltSP and VoltDB charts instead.
 
@@ -345,6 +365,9 @@ To run with your own Volt license, install the upstream VoltSP and VoltDB charts
 | `voltdb.cluster.clusterSpec.disableFinalizers`, `voltdb.cluster.clusterSpec.deletePVC` | With finalizers on, the operator must be running when the `VoltDBCluster` is deleted; an uninstall removes both at once and can leave the cluster half-deleted for good. See **Uninstall**. |
 
 ## Upgrade
+
+Use `helm upgrade` to move a release to a new product version, to change its configuration, or
+both. The command takes the release name and the namespace from the installation:
 
 ```bash
 helm upgrade voltdp \
@@ -364,7 +387,7 @@ upgrade with `--values` or `--set` starts from the chart's defaults and what you
 reporting secret name is missing.
 
 **Upgrading from a release that was installed with a license file** (product versions before the
-Control plane licensing) keeps that license value through `--reset-then-reuse-values`, and the new
+Control Plane licensing) keeps that license value through `--reset-then-reuse-values`, and the new
 chart then stops the upgrade with an error about `licenseXMLFile`. Remove the value in the same
 upgrade:
 
@@ -378,10 +401,10 @@ helm upgrade voltdp \
 ```
 
 **An instance deployed from the Cloud Console is a Helm release too**, named after the instance and
-living in the namespace you chose on the form. Upgrade or reconfigure it with the command above,
-using the instance name as the release name; `helm get values RELEASE -n NAMESPACE` shows what the
-form set. Deleting the instance in the Cloud Console removes the release as installed; revisions
-your own `helm upgrade` created afterwards are removed by `helm uninstall`.
+living in the namespace you chose on the form. Upgrade or reconfigure it with the first command in
+this section, using the instance name as the release name; `helm get values RELEASE -n NAMESPACE`
+shows what the form set. Deleting the instance in the Cloud Console removes the release as
+installed; revisions your own `helm upgrade` created afterwards are removed by `helm uninstall`.
 
 **Upgrading from a release installed before chart version 1.0.0** fails with an error about the
 Deployment selector being immutable. That version added a required Google label to the VoltSP pods,
@@ -398,15 +421,17 @@ state of its own.
 
 ## Uninstall
 
+To remove the product from a namespace, uninstall its release:
+
 ```bash
 helm uninstall voltdp --namespace voltdp
 ```
 
-This removes the release: VoltSP, the Metering Agent, the VoltDB operator, the VMC and the
-`VoltDBCluster` object. The database's StatefulSet, its pod and its Services go with the
+This removes the release: VoltSP, the Metering Agent, the VoltDB operator, the VMC, and the
+`VoltDBCluster` object. The database's StatefulSet, its pod, and its Services go with the
 `VoltDBCluster`, because the operator marks them as owned by it and Kubernetes deletes owned objects
 together with their owner, whether or not the operator is still running. Usage reporting stops when
-the pods stop; the entitlement itself is cancelled in the Marketplace console, not here.
+the pods stop; the entitlement itself is canceled in the Cloud Marketplace console, not here.
 
 Three things stay behind on purpose:
 
@@ -446,7 +471,7 @@ storage class reclaims on delete), so take a snapshot first if you want to keep 
 - **One release per namespace.** The Kubernetes object names are fixed, so a second release in the
   same namespace collides with the first.
 - **An instance deployed from the Cloud Console already is the release of its namespace.** Do not
-  install a second one there; reconfigure the existing one with `helm upgrade`, see **Upgrade**.
+  install a second one there; reconfigure the existing one with `helm upgrade` (see **Upgrade**).
 - **The reporting secret must be in the release's namespace.** A Secret in another namespace is not
   visible to the pods.
 
