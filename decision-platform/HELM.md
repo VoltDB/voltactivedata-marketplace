@@ -50,7 +50,8 @@ and check the deployment.
       --location LOCATION \
       --project PROJECT
   ```
-- **Helm 3.14** or later.
+- Helm 3, version 3.14 or later. The upgrade commands on this page use `--reset-then-reuse-values`, added in Helm 3.14. 
+  Helm 4 is not supported yet.
 - The **Application CRD** on the cluster, installed once per cluster:
   ```bash
   kubectl apply -f https://raw.githubusercontent.com/GoogleCloudPlatform/marketplace-k8s-app-tools/master/crd/app-crd.yaml
@@ -381,8 +382,9 @@ helm upgrade voltdp \
 name and, for an instance deployed from the Cloud Console, the sizes set on the
 form — and takes the new chart version's defaults, including its images. Pass `--values` or `--set`
 only for what you change. Do not use `--reuse-values` for a version upgrade: it also keeps the
-previous version's chart defaults, so the images stay at the old version. Without either flag Helm
-starts from the chart's defaults alone and the reporting secret name is missing.
+previous version's chart defaults, so the images stay at the old version. Without either flag, an
+upgrade with `--values` or `--set` starts from the chart's defaults and what you pass, and the
+reporting secret name is missing.
 
 **Upgrading from a release that was installed with a license file** (product versions before the
 Control Plane licensing) keeps that license value through `--reset-then-reuse-values`, and the new
