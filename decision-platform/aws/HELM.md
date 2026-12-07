@@ -56,8 +56,9 @@ for tool in aws kubectl eksctl helm; do
 done
 helm_version="$(helm version --template '{{.Version}}')"
 case "$helm_version" in
-  v3.[0-7].*) echo "FAIL: Helm $helm_version cannot pull from an OCI registry; use 3.14 or later"; exit 1 ;;
-  v3.[89].*|v3.1[0-3].*) echo "FAIL: Helm $helm_version has no --reset-then-reuse-values, which upgrades need; use 3.14 or later"; exit 1 ;;
+  v3.[0-7].*) echo "FAIL: Helm $helm_version cannot pull from an OCI registry; use Helm 3.14 or a later Helm 3"; exit 1 ;;
+  v3.[89].*|v3.1[0-3].*) echo "FAIL: Helm $helm_version has no --reset-then-reuse-values, which upgrades need; use Helm 3.14 or a later Helm 3"; exit 1 ;;
+  v4.*) echo "FAIL: Helm $helm_version is not supported yet; use Helm 3.14 or a later Helm 3"; exit 1 ;;
 esac
 
 echo "==> AWS identity (the subscribed account)"
@@ -135,9 +136,9 @@ echo "==> Done. Next: step 4, helm install"
   - a default StorageClass that provisions EBS volumes, for example through the Amazon EBS CSI
     driver add-on. VoltDB keeps its data on a persistent volume. `kubectl get storageclass` must
     show one class marked `(default)`.
-- **Tools:** the AWS CLI, `kubectl` pointed at the cluster, `eksctl`, and Helm 3.14 or later. Helm
-  3.8 is the first version that pulls from an OCI registry, and the upgrade commands on this page
-  use `--reset-then-reuse-values`, added in Helm 3.14.
+- **Tools:** the AWS CLI, `kubectl` pointed at the cluster, `eksctl`, and Helm 3, version 3.14 or
+  later. Helm 3.8 is the first version that pulls from an OCI registry, and the upgrade commands on
+  this page use `--reset-then-reuse-values`, added in Helm 3.14. Helm 4 is not supported yet.
 - **AWS profile:** if the subscribed account is not your default AWS CLI profile, select it with
   `export AWS_PROFILE=NAME`, where `NAME` is a profile in `~/.aws/config`. The commands below use
   it.

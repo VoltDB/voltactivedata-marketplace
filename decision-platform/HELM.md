@@ -45,8 +45,9 @@ The deploy form is deliberately small. Use Helm for anything beyond a first look
       --location LOCATION \
       --project PROJECT
   ```
-- Helm 3.14 or later. Helm 3.8 is the first version that pulls from an OCI repository, and the
-  upgrade commands on this page use `--reset-then-reuse-values`, added in Helm 3.14.
+- Helm 3, version 3.14 or later. Helm 3.8 is the first version that pulls from an OCI repository,
+  and the upgrade commands on this page use `--reset-then-reuse-values`, added in Helm 3.14. Helm 4
+  is not supported yet.
 - The **Application CRD** on the cluster, installed once per cluster:
   ```bash
   kubectl apply -f https://raw.githubusercontent.com/GoogleCloudPlatform/marketplace-k8s-app-tools/master/crd/app-crd.yaml
