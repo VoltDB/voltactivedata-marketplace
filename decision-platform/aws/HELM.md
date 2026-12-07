@@ -56,7 +56,9 @@ for tool in aws kubectl eksctl helm; do
 done
 helm_version="$(helm version --template '{{.Version}}')"
 case "$helm_version" in
-  v3.[0-7].*) echo "FAIL: Helm $helm_version cannot pull from an OCI registry; use 3.8 or later"; exit 1 ;;
+  v3.[0-7].*) echo "FAIL: Helm $helm_version cannot pull from an OCI registry; use Helm 3.14 or a later Helm 3"; exit 1 ;;
+  v3.[89].*|v3.1[0-3].*) echo "FAIL: Helm $helm_version has no --reset-then-reuse-values, which upgrades need; use Helm 3.14 or a later Helm 3"; exit 1 ;;
+  v4.*) echo "FAIL: Helm $helm_version is not supported yet; use Helm 3.14 or a later Helm 3"; exit 1 ;;
 esac
 
 echo "==> AWS identity (the subscribed account)"
@@ -134,10 +136,12 @@ echo "==> Done. Next: step 4, helm install"
   - a default StorageClass that provisions EBS volumes, for example through the Amazon EBS CSI
     driver add-on. VoltDB keeps its data on a persistent volume. `kubectl get storageclass` must
     show one class marked `(default)`.
-- **Tools:** the AWS CLI, `kubectl` pointed at the cluster, `eksctl`, and Helm 3.8 or later. Earlier
-  Helm versions cannot pull from an OCI registry.
-- **Set AWS_PROFILE**
-  use `export AWS_PROFILE=NAME` that follows your ~/.aws/config
+- **Tools:** the AWS CLI, `kubectl` pointed at the cluster, `eksctl`, and Helm 3, version 3.14 or
+  later. Helm 3.8 is the first version that pulls from an OCI registry, and the upgrade commands on
+  this page use `--reset-then-reuse-values`, added in Helm 3.14. Helm 4 is not supported yet.
+- **AWS profile:** if the subscribed account is not your default AWS CLI profile, select it with
+  `export AWS_PROFILE=NAME`, where `NAME` is a profile in `~/.aws/config`. The commands below use
+  it.
 
 Point `kubectl` at the cluster:
 
@@ -223,7 +227,7 @@ helm install volt \
   --values my-values.yaml
 ```
 
-- `PRODUCT_VERSION` is the version shown on the launch page, for example `1.1.42`.
+- `PRODUCT_VERSION` is the version shown on the launch page, for example `1.2.9`.
 - `volt-license.xml` is the license file Volt issued for your subscription. Use `--set-file`, which
   reads the file as it is. The same file licenses VoltDB; the chart copies it into the Secret the
   database reads.
@@ -233,12 +237,22 @@ helm install volt \
 
 Before Helm creates anything, a short check runs: a Job (`metering-agent-install-gate`) sends one
 usage record of 0 to AWS Marketplace under the `metering-agent` service account. It bills nothing.
-If the subscription or the service account is missing, the Job fails and Helm stops the install
-with an error about a failed pre-install hook. Read the cause in the Job's log:
+If the check fails, Helm stops the install with an error that starts with `failed pre-install`, and
+nothing but the Job is created. Where the cause is depends on what is wrong:
 
-```bash
-kubectl -n volt logs job/metering-agent-install-gate
-```
+- **No service account `metering-agent` in the namespace.** The Job cannot create its pod, so it
+  has no log. Helm fails only after about 5 minutes, with `timed out waiting for the condition`.
+  The cause, `serviceaccount "metering-agent" not found`, is in the Job's events:
+  ```bash
+  kubectl -n volt describe job metering-agent-install-gate
+  ```
+- **Anything else**, such as the subscription, the IAM role or the network. The Job fails within
+  seconds, and its log states the cause:
+  ```bash
+  kubectl -n volt logs job/metering-agent-install-gate
+  ```
+  `configuration incomplete` with `missing: ["AWS region"]` means that the service account has no
+  IAM role: the region reaches the pod together with the role. Run step 2 again.
 
 Fix the cause (step 2, or the subscription). Then remove the failed release with `--no-hooks` and
 run the same `helm install` again:
@@ -261,7 +275,11 @@ kubectl -n volt delete job voltdb-cleanup \
 
 Without `--set-file` the install succeeds, but VoltSP and VoltDB do not start: the chart's default
 license is a placeholder. Helm's notes after the install say so. Add the license with
-`helm upgrade`, see **Licensing**.
+`helm upgrade`, see **Licensing**. Until then:
+
+- the VoltSP pod restarts in a loop (`CrashLoopBackOff`) and is not billed;
+- the VoltDB pod stays `Running` but not ready while it retries the start, and it is billed for that
+  time.
 
 The release name (`volt` above) names the Helm release only. The Kubernetes objects inside it have
 fixed names (`volt-streams`, `metering-agent`, `voltdb-cluster`, `voltdb-vmc`, `voltdb-operator`),
@@ -285,8 +303,11 @@ kubectl -n volt logs deployment/volt-streams
 ```
 
 VoltSP logs the license it loaded, with its remaining time, and then the pipeline it started.
-VoltSP stays `NotReady` until it has a valid license, so a VoltSP pod that never becomes ready
-usually has a license problem, and its log states the cause.
+`Ready` on the VoltSP pod means only that the process runs, so look for the started pipeline in
+this log. Without a valid license VoltSP exits, and the pod restarts in a loop
+(`CrashLoopBackOff`). Read the log of the failed run with `--previous`. A file that is not a license
+gives `Content is not allowed in prolog`, followed by errors about a remote license server; the
+cause is the license file, not a server.
 
 ```bash
 kubectl -n volt logs deployment/metering-agent
@@ -320,6 +341,10 @@ The product has one price dimension, **vCPU seconds**. The metering agent measur
 VoltSP, VoltDB and VMC pod declares (its CPU limit, or its request when no limit is set), for every
 second the pod runs, and reports the total to AWS Marketplace once per hour. The VoltDB operator
 and the metering agent are not billed. The charges appear on your AWS bill under this product.
+
+Each installation has its own metering agent. It bills only the VoltSP, VoltDB and VMC pods of its
+own release, in its own namespace; other pods in the namespace or the cluster are not billed. Two
+installations in one AWS account report their usage separately.
 
 So the bill follows the sizes you set: 4 vCPU for VoltSP, 2 vCPU per VoltDB node and half a vCPU for
 the VMC by default. A product with 0 pods is not billed, see **Stopping a product**.
@@ -445,9 +470,12 @@ helm upgrade volt \
   oci://709825985650.dkr.ecr.us-east-1.amazonaws.com/volt-active-data-v4sd-test/volt-active-decision-platform \
   --version PRODUCT_VERSION \
   --namespace volt \
-  --reuse-values \
+  --reset-then-reuse-values \
   --set-file volt-streams.streaming.licenseXMLFile=new-volt-license.xml
 ```
+
+`PRODUCT_VERSION` is the version the release runs now; `helm list --namespace volt` shows it in
+the chart name. To move to a new version at the same time, see **Upgrade**.
 
 `volt-streams.streaming.licenseServer` (a license served at run time) is not available yet. Leave
 it empty.
@@ -471,12 +499,25 @@ helm upgrade volt \
   oci://709825985650.dkr.ecr.us-east-1.amazonaws.com/volt-active-data-v4sd-test/volt-active-decision-platform \
   --version NEW_PRODUCT_VERSION \
   --namespace volt \
-  --reuse-values
+  --reset-then-reuse-values
 ```
 
-A new chart version also moves the images to that version. Log in to the registry first (step 3);
-the login expires after 12 hours. The install check from step 4 runs again before the upgrade, so
-an upgrade fails while the subscription is cancelled.
+`--reset-then-reuse-values` keeps every value the release was installed with, including the
+license and your own settings, and takes the new chart version's defaults, including its images.
+Pass `--values` or `--set` only for what you change. Do not use `--reuse-values` for a version
+upgrade: it also keeps the previous version's chart defaults, so the images stay at the old
+version.
+
+Log in to the registry first (step 3); the login expires after 12 hours. The install check from
+step 4 runs again before the upgrade, so an upgrade fails while the subscription is cancelled.
+
+When the images change, Kubernetes starts each new VoltSP pod before it stops an old one. The
+cluster needs free CPU for one more VoltSP pod, 4 vCPU by default. Without it the new pod stays
+`Pending` with `Insufficient cpu`, and the old pod keeps running the old version:
+
+```bash
+kubectl -n volt get pods
+```
 
 ## Uninstall
 
@@ -491,9 +532,10 @@ itself is cancelled in AWS Marketplace, not here.
 
 Three things stay behind:
 
-- **The VoltDB volume, with your data.** A StatefulSet does not delete the volume claims it
-  created, and the chart turns the operator's finalizer off (see **Values to leave alone**). To
-  delete the volume and its data, after the database pod is gone:
+- **The VoltDB volume, with your data and the license.** A StatefulSet does not delete the volume
+  claims it created, and the chart turns the operator's finalizer off (see **Values to leave
+  alone**). A reinstall in the same namespace uses the volume again. To delete the volume and its
+  data, after the database pod is gone:
   ```bash
   kubectl -n volt delete pvc \
     --selector=voltdb-cluster-name=voltdb-cluster
@@ -521,6 +563,8 @@ Deleting the namespace deletes the volume claim and the ConfigMap too.
 
 - **One release per namespace.** The Kubernetes object names are fixed, so a second release in the
   same namespace collides with the first.
+- **A second installation goes into another namespace or cluster**, with its own service account
+  `metering-agent` from step 2 and free CPU for its own pods. It has its own metering agent.
 - **The service account `metering-agent` must be in the release's namespace**, with the IAM role
   from step 2.
 - **The metering agent must reach the AWS Marketplace Metering Service** in the cluster's region,
