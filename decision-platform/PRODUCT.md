@@ -21,6 +21,11 @@ deployed with Helm — see
 [HELM.md](https://github.com/VoltDB/voltactivedata-marketplace/blob/main/decision-platform/HELM.md).
 The instance is a Helm release named after it, so `helm upgrade` reconfigures it in place.
 
+The database keeps its data only while its pod runs: command logging and automatic snapshots are
+off, so a pod restart, including one caused by a GKE node upgrade, brings it back empty. Turn them
+on with Helm before you store data you want to keep — see the VoltDB section of
+[HELM.md](https://github.com/VoltDB/voltactivedata-marketplace/blob/main/decision-platform/HELM.md#voltdb).
+
 ## First steps after deploying
 
 1. Point `kubectl` at the cluster you deployed into. Take the cluster name and location from the
