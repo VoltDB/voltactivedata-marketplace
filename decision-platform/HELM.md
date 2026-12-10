@@ -386,16 +386,6 @@ previous version's chart defaults, so the images stay at the old version. Withou
 upgrade with `--values` or `--set` starts from the chart's defaults and what you pass, and the
 reporting secret name is missing.
 
-**A release that was installed with a license file** (product versions before the Control Plane
-licensing) has no upgrade path to the Control Plane licensing. The new chart stops such an upgrade
-with an error about `licenseXMLFile`, and removing that value does not help: VoltDB keeps the
-license it started with on its volume, and it does not replace a license that includes in-service
-upgrade with the Control Plane license, which does not include it. VoltSP would move to the Control
-Plane license, while VoltDB stays on the license file and does not start again once that license
-expires. Install the new version from scratch instead: uninstall the release, delete the VoltDB
-volume as described under **Uninstall**, and install as for a first install. Deleting the volume
-deletes the data, so take a snapshot first if you want to keep it.
-
 **An instance deployed from the Cloud Console is a Helm release too**, named after the instance and
 living in the namespace you chose on the form. Upgrade or reconfigure it with the first command in
 this section, using the instance name as the release name; `helm get values RELEASE -n NAMESPACE`
