@@ -386,20 +386,6 @@ previous version's chart defaults, so the images stay at the old version. Withou
 upgrade with `--values` or `--set` starts from the chart's defaults and what you pass, and the
 reporting secret name is missing.
 
-**Upgrading from a release that was installed with a license file** (product versions before the
-Control Plane licensing) keeps that license value through `--reset-then-reuse-values`, and the new
-chart then stops the upgrade with an error about `licenseXMLFile`. Remove the value in the same
-upgrade:
-
-```bash
-helm upgrade voltdp \
-  oci://us-docker.pkg.dev/voltactivedata-public/charts/vsp-marketplace \
-  --version NEW_PRODUCT_VERSION \
-  --namespace voltdp \
-  --reset-then-reuse-values \
-  --set volt-streams.streaming.licenseXMLFile=null
-```
-
 **An instance deployed from the Cloud Console is a Helm release too**, named after the instance and
 living in the namespace you chose on the form. Upgrade or reconfigure it with the first command in
 this section, using the instance name as the release name; `helm get values RELEASE -n NAMESPACE`
