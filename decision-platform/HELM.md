@@ -379,18 +379,37 @@ helm upgrade voltdp \
 ```
 
 `--reset-then-reuse-values` keeps every value the release was installed with — the reporting secret
-name and, for an instance deployed from the Cloud Console, the sizes set on the
-form — and takes the new chart version's defaults, including its images. Pass `--values` or `--set`
-only for what you change. Do not use `--reuse-values` for a version upgrade: it also keeps the
-previous version's chart defaults, so the images stay at the old version. Without either flag, an
-upgrade with `--values` or `--set` starts from the chart's defaults and what you pass, and the
-reporting secret name is missing.
+name and, for an instance deployed from the Cloud Console, the sizes and image tags set on the
+form — and takes the new chart version's defaults for the rest. For a Helm installation that
+includes its images; for an instance deployed from the Cloud Console it does not (see below). Pass
+`--values` or `--set` only for what you change. Do not use `--reuse-values` for a version upgrade:
+it also keeps the previous version's chart defaults, so the images stay at the old version. Without
+either flag, an upgrade with `--values` or `--set` starts from the chart's defaults and what you
+pass, and the reporting secret name is missing.
 
 **An instance deployed from the Cloud Console is a Helm release too**, named after the instance and
-living in the namespace you chose on the form. Upgrade or reconfigure it with the first command in
-this section, using the instance name as the release name; `helm get values RELEASE -n NAMESPACE`
-shows what the form set. Deleting the instance in the Cloud Console removes the release as
-installed; revisions your own `helm upgrade` created afterwards are removed by `helm uninstall`.
+living in the namespace you chose on the form; `helm get values RELEASE -n NAMESPACE` shows what the
+form set. To change its configuration, use the first command in this section with the instance name
+as the release name. The form also sets the tags of all six images, and `--reset-then-reuse-values`
+keeps them, so a version upgrade must set the tags as well:
+
+```bash
+helm upgrade RELEASE \
+  oci://us-docker.pkg.dev/voltactivedata-public/charts/vsp-marketplace \
+  --version NEW_PRODUCT_VERSION \
+  --namespace NAMESPACE \
+  --reset-then-reuse-values \
+  --set volt-streams.image.tag=NEW_PRODUCT_VERSION \
+  --set voltdb.cluster.clusterSpec.image.tag=NEW_PRODUCT_VERSION \
+  --set voltdb.operator.image.tag=NEW_PRODUCT_VERSION \
+  --set voltdb.vmc.image.tag=NEW_PRODUCT_VERSION \
+  --set metering-agent.image.tag=NEW_PRODUCT_VERSION \
+  --set metering-agent.ubbagent.image.tag=NEW_PRODUCT_VERSION
+```
+
+Without these `--set` flags the upgrade succeeds, but every pod keeps the previous version's image.
+Deleting the instance in the Cloud Console removes the release as installed; revisions your own
+`helm upgrade` created afterwards are removed by `helm uninstall`.
 
 **Upgrading from a release installed before chart version 1.0.0** fails with an error about the
 Deployment selector being immutable. That version added a required Google label to the VoltSP pods,
