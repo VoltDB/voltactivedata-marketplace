@@ -234,8 +234,9 @@ volt-streams:
         name: my-pipeline
         source:
           kafka:
-            topics: input-topic
-            brokers: kafka:9092
+            bootstrapServers: kafka:9092
+            topicNames: input-topic
+            groupId: my-pipeline
         sink:
           stdout: {}
 
