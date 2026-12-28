@@ -572,10 +572,10 @@ Five things stay behind:
   kubectl -n volt delete secret \
     --selector=app.kubernetes.io/managed-by=metering-agent
   ```
-- **The VoltDB volume, with the license and the snapshot, if you saved one.** A StatefulSet does not
-  delete the volume claims it created, and the chart turns the operator's finalizer off (see
-  **Values to leave alone**). A reinstall in the same namespace uses the volume again. To delete the volume and
-  everything on it, after the database pod is gone:
+- **The VoltDB volume, with the license and the snapshot, if you saved one.** A StatefulSet does
+  not delete the volume claims it created, and the chart turns the operator's finalizer off (see
+  **Values to leave alone**). A reinstall in the same namespace uses the volume again. To delete
+  the volume and everything on it, after the database pod is gone:
   ```bash
   kubectl -n volt delete pvc \
     --selector=voltdb-cluster-name=voltdb-cluster

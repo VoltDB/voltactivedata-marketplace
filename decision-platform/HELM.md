@@ -466,10 +466,10 @@ Three things stay behind on purpose:
 - **The VoltDB volume, with the snapshot, if you saved one.** The persistent volume claim is not in
   the chain of owned objects, for two reasons. A StatefulSet does not own the volume claims it
   creates, so deleting it leaves them. And the operator can delete the claims itself
-  (`deletePVC: true`), but only through a finalizer that runs while the operator is alive; an uninstall deletes the operator and the
-  `VoltDBCluster` at the same moment, so that finalizer could leave the `VoltDBCluster` half-deleted
-  for good. The chart therefore sets `voltdb.cluster.clusterSpec.disableFinalizers: true`, and the
-  volume is yours to delete.
+  (`deletePVC: true`), but only through a finalizer that runs while the operator is alive; an
+  uninstall deletes the operator and the `VoltDBCluster` at the same moment, so that finalizer could leave the
+  `VoltDBCluster` half-deleted for good. The chart therefore sets
+  `voltdb.cluster.clusterSpec.disableFinalizers: true`, and the volume is yours to delete.
 
 A click-to-deploy instance deleted from the Cloud Console also leaves the volume, with two
 differences: the reporting secret the console created is deleted with the instance, and the
