@@ -432,8 +432,9 @@ voltdb:
 
 The chart installs a one-node cluster: `voltdb.cluster.clusterSpec.replicas: 1`, `kfactor: 0`, two
 sites per host, 4 vCPU and 4Gi reserved and limited, a 10Gi volume, and command log and automatic
-snapshots off. That is a demonstration database, not a durable one. For a real cluster, raise the
-node count and `kfactor` together, size the nodes, and turn on the durability features you need in
+snapshots off. That is a demonstration database, not a durable one: a pod restart loses the rows
+written since the last clean stop (see **Stopping a component**). For a real cluster, raise the node
+count and `kfactor` together, size the nodes, and turn on the durability features you need in
 `voltdb.cluster.config.deployment`. The volume size cannot change after the first install.
 
 Your pipeline reaches the database at `voltdb-cluster-client:21212` inside the namespace. The
@@ -445,9 +446,9 @@ The VMC is on by default and is billed like the other pods, at half a vCPU; size
 ### Stopping a component
 
 The pod count stops a component. `voltdb.cluster.clusterSpec.replicas: 0` stops the database and its
-billing, and keeps its configuration and its volume. `volt-streams.replicaCount: 0` does the same for
-VoltSP. The VMC keeps running and is still billed. Set the count back and run `helm upgrade` to start
-again.
+billing, and keeps its configuration and its data: the operator saves a snapshot to the volume
+before it stops the pod. `volt-streams.replicaCount: 0` stops VoltSP and its billing. The VMC keeps
+running and is still billed. Set the count back and run `helm upgrade` to start again.
 
 ### Pod size
 
@@ -534,6 +535,26 @@ kubectl -n volt get pods
 
 ## Uninstall
 
+The database holds its rows in memory, and by default nothing writes them to the volume while it
+runs. **To keep your data, stop the database first**, with the version you have installed. The
+operator then saves a snapshot to the volume, and a reinstall in the same namespace restores it:
+
+```bash
+helm upgrade volt \
+  oci://709825985650.dkr.ecr.us-east-1.amazonaws.com/volt-active-data-v4sd-test/volt-active-decision-platform \
+  --version INSTALLED_VERSION \
+  --namespace volt \
+  --reset-then-reuse-values \
+  --set voltdb.cluster.clusterSpec.replicas=0
+
+kubectl -n volt wait --for=delete pod \
+  --selector=voltdb-cluster-name=voltdb-cluster --timeout=5m
+```
+
+Without this step the volume stays, but the database comes back without your rows.
+
+Then uninstall the release:
+
 ```bash
 helm uninstall volt --namespace volt
 ```
@@ -551,16 +572,16 @@ Five things stay behind:
   kubectl -n volt delete secret \
     --selector=app.kubernetes.io/managed-by=metering-agent
   ```
-- **The VoltDB volume, with your data and the license.** A StatefulSet does not delete the volume
-  claims it created, and the chart turns the operator's finalizer off (see **Values to leave
-  alone**). A reinstall in the same namespace uses the volume again. To delete the volume and its
-  data, after the database pod is gone:
+- **The VoltDB volume, with the license and the snapshot, if you saved one.** A StatefulSet does not
+  delete the volume claims it created, and the chart turns the operator's finalizer off (see
+  **Values to leave alone**). A reinstall in the same namespace uses the volume again. To delete the volume and
+  everything on it, after the database pod is gone:
   ```bash
   kubectl -n volt delete pvc \
     --selector=voltdb-cluster-name=voltdb-cluster
   ```
   Whether the EBS volume is deleted with the claim depends on the StorageClass's reclaim policy.
-  Take a snapshot first if you want to keep the data. AWS bills the EBS volume until it is deleted.
+  AWS bills the EBS volume until it is deleted.
 - **The metering agent's state**, the ConfigMap `metering-agent-state`. A reinstall continues from
   it. If you delete both the ConfigMap and the license Secret, a reinstall in the same namespace can
   wait up to an hour for its license, until its first usage record. To delete it:
