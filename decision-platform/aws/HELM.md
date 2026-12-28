@@ -304,7 +304,7 @@ kubectl -n volt describe pod \
 | `CallerIdentityNotVerified` | The agent could not sign its request with the IAM role, or AWS STS did not confirm it. | Read the message. Check the role (step 2) and outbound HTTPS to AWS STS. |
 | `ControlPlaneUnreachable` | The Volt Control Plane did not answer, or returned a server error. | Allow outbound HTTPS to `aws-controlplane.voltactivedata.com`. If it is allowed, wait: the agent keeps trying. |
 | `BillingNotActive` | AWS has not accepted the agent's latest usage record, or a reinstalled release has not sent one yet. | The agent's log shows the error from AWS. After a reinstall, wait: the agent sends a record every hour and gets the license after it. |
-| `ForeignSecret` | A Secret `marketplace-license` without the metering agent's label is already in the namespace. | Check what uses it. If nothing does, delete it; otherwise install into another namespace. |
+| `ForeignSecret` | A Secret `marketplace-license` without the metering agent's label is already in the namespace. | Check what uses it. If nothing does, delete it. Otherwise uninstall this release, which leaves that Secret alone, and install into another namespace. |
 
 - **Event reason**: the `Reason` column of the pod's events.
 - **Cause**: what the metering agent found.
@@ -545,10 +545,11 @@ itself is cancelled in AWS Marketplace, not here.
 
 Five things stay behind:
 
-- **The license Secret `marketplace-license`.** The metering agent created it, not Helm. To delete
-  it:
+- **The license Secret `marketplace-license`.** The metering agent created it, not Helm. This
+  command deletes only a Secret that the metering agent wrote:
   ```bash
-  kubectl -n volt delete secret marketplace-license
+  kubectl -n volt delete secret \
+    --selector=app.kubernetes.io/managed-by=metering-agent
   ```
 - **The VoltDB volume, with your data and the license.** A StatefulSet does not delete the volume
   claims it created, and the chart turns the operator's finalizer off (see **Values to leave
