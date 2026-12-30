@@ -7,8 +7,9 @@ cluster. It contains three products:
 - **VoltDB**, the database, run by its Kubernetes operator;
 - the **Volt Management Center (VMC)**, the web console for the database.
 
-One Volt license covers all of them. A metering agent in the same release reports usage to AWS
-Marketplace, and the charges appear on your AWS bill.
+One Volt license covers all of them, and the product fetches it itself: you do not need a license
+file. A metering agent in the same release gets the license and reports usage to AWS Marketplace.
+The charges appear on your AWS bill.
 
 This page describes the whole installation. After you subscribe, the product's launch page in AWS
 Marketplace shows the same commands with your product version filled in.
@@ -31,7 +32,7 @@ bash volt-aws-setup.sh
 - It can be run again. If the service account `metering-agent` already exists, the script sets its
   policies again. This repairs a role created with an earlier version of this page, which named
   only `AWSMarketplaceMeteringRegisterUsage`; that policy does not allow `MeterUsage`, and the
-  install check in step 4 fails without it.
+  metering agent requests no license without it.
 - The registry login lasts 12 hours. Step 4, `helm install`, stays a manual step; the script ends
   with it as a comment.
 
@@ -117,25 +118,31 @@ aws ecr get-login-password \
   --password-stdin "$REGISTRY"
 
 echo "==> Done. Next: step 4, helm install"
-# Step 4, by hand: PRODUCT_VERSION from the launch page, and the path of your license file.
+# Step 4, by hand, with PRODUCT_VERSION from the launch page:
 # helm install volt \
 #   oci://709825985650.dkr.ecr.us-east-1.amazonaws.com/volt-active-data-v4sd-test/volt-active-decision-platform \
 #   --version PRODUCT_VERSION \
-#   --namespace volt \
-#   --set-file volt-streams.streaming.licenseXMLFile=volt-license.xml
+#   --namespace volt
 ```
 
 ## Prerequisites
 
 - **A subscription** to the product in AWS Marketplace, in the AWS account that owns the cluster.
-  The subscription gives that account access to the product's chart and images.
-- **A Volt license file.** Request it from `cloudsales@voltactivedata.com` and quote your AWS
-  Marketplace subscription. One file licenses VoltSP and VoltDB; neither starts without it.
+  The subscription gives that account access to the product's chart and images, and the license is
+  issued only to the account that subscribed. A subscription shared from another account of your AWS
+  Organization gets no license.
+- **Outbound HTTPS** from the cluster to:
+  - `aws-controlplane.voltactivedata.com`, the Volt Control Plane, which issues the license (see
+    **Licensing**);
+  - AWS STS and the AWS Marketplace Metering Service in the cluster's region;
+  - the product's registry in `us-east-1` (step 3).
 - **An Amazon EKS cluster** with:
   - an IAM OIDC provider, which the metering agent's IAM role needs (step 2);
   - a default StorageClass that provisions EBS volumes, for example through the Amazon EBS CSI
     driver add-on. VoltDB keeps its data on a persistent volume. `kubectl get storageclass` must
     show one class marked `(default)`.
+- **Kubernetes permissions** to create cluster-wide objects: the chart installs a
+  CustomResourceDefinition, ClusterRoles and ClusterRoleBindings.
 - **Tools:** the AWS CLI, `kubectl` pointed at the cluster, `eksctl`, and Helm 3, version 3.14 or
   later. Helm 3.8 is the first version that pulls from an OCI registry, and the upgrade commands on
   this page use `--reset-then-reuse-values`, added in Helm 3.14. Helm 4 is not supported yet.
@@ -165,8 +172,9 @@ kubectl create namespace volt
 ## 2. Create the metering agent's service account
 
 The metering agent reports usage with an IAM role for a Kubernetes service account (IRSA). AWS
-Marketplace accepts usage on EKS only from such a role. The chart does not create the account; you
-create it once per cluster and namespace.
+Marketplace accepts usage on EKS only from such a role. The agent also uses this role to prove your
+AWS account to the Volt Control Plane when it requests the license. The chart does not create the
+service account; you create it once per cluster and namespace.
 
 If the cluster has no IAM OIDC provider yet:
 
@@ -193,10 +201,11 @@ eksctl create iamserviceaccount \
   --override-existing-serviceaccounts
 ```
 
-The name must be `metering-agent`, and the account must be in the release's namespace. The
-metering agent calls only `aws-marketplace:MeterUsage`, which `AWSMarketplaceMeteringFullAccess`
-allows; the other two policies are part of the command AWS generates on the launch page. If the
-service account already exists, `--override-existing-serviceaccounts` adds the role to it.
+The name must be `metering-agent`, and the account must be in the release's namespace. The only
+permission the metering agent needs is `aws-marketplace:MeterUsage`, which
+`AWSMarketplaceMeteringFullAccess` allows; the other two policies are part of the command AWS
+generates on the launch page. If the service account already exists,
+`--override-existing-serviceaccounts` adds the role to it.
 
 ## 3. Log in to the product's registry
 
@@ -216,70 +225,24 @@ another region pulls them from `us-east-1` too.
 
 ## 4. Install
 
-For configuration example see `Configuration` section below. 
-
 ```bash
 helm install volt \
   oci://709825985650.dkr.ecr.us-east-1.amazonaws.com/volt-active-data-v4sd-test/volt-active-decision-platform \
   --version PRODUCT_VERSION \
   --namespace volt \
-  --set-file volt-streams.streaming.licenseXMLFile=volt-license.xml \
   --values my-values.yaml
 ```
 
-- `PRODUCT_VERSION` is the version shown on the launch page, for example `1.2.9`.
-- `volt-license.xml` is the license file Volt issued for your subscription. Use `--set-file`, which
-  reads the file as it is. The same file licenses VoltDB; the chart copies it into the Secret the
-  database reads.
-- `my-values.yaml` is optional on the first install. Without it you get a demonstration pipeline,
-  which writes one generated event per second into the `events` table of a demonstration schema,
-  and a one-node VoltDB cluster. See **Configuration**.
+- `PRODUCT_VERSION` is the version shown on the launch page. This page describes `1.2.25` and later.
+- No license is passed. A license value (`licenseXMLFile`) makes the install stop with an error, see
+  **Licensing**.
+- `my-values.yaml` is optional on the first install; without it, leave out the `--values` line. You
+  then get a demonstration pipeline, which writes one generated event per second into the `events`
+  table of a demonstration schema, and a one-node VoltDB cluster. See **Configuration** for an
+  example file.
 
-Before Helm creates anything, a short check runs: a Job (`metering-agent-install-gate`) sends one
-usage record of 0 to AWS Marketplace under the `metering-agent` service account. It bills nothing.
-If the check fails, Helm stops the install with an error that starts with `failed pre-install`, and
-nothing but the Job is created. Where the cause is depends on what is wrong:
-
-- **No service account `metering-agent` in the namespace.** The Job cannot create its pod, so it
-  has no log. Helm fails only after about 5 minutes, with `timed out waiting for the condition`.
-  The cause, `serviceaccount "metering-agent" not found`, is in the Job's events:
-  ```bash
-  kubectl -n volt describe job metering-agent-install-gate
-  ```
-- **Anything else**, such as the subscription, the IAM role or the network. The Job fails within
-  seconds, and its log states the cause:
-  ```bash
-  kubectl -n volt logs job/metering-agent-install-gate
-  ```
-  `configuration incomplete` with `missing: ["AWS region"]` means that the service account has no
-  IAM role: the region reaches the pod together with the role. Run step 2 again.
-
-Fix the cause (step 2, or the subscription). Then remove the failed release with `--no-hooks` and
-run the same `helm install` again:
-
-```bash
-helm uninstall volt \
-  --namespace volt \
-  --no-hooks
-```
-
-Without `--no-hooks`, the uninstall first runs the VoltDB chart's cleanup Job, `voltdb-cleanup`.
-That Job runs under the service account `voltdb-operator`, which a failed install never creates, so
-Helm waits until it times out and leaves the release in status `uninstalling`. The command above
-also removes a release in that status. Then delete the cleanup Job that is left:
-
-```bash
-kubectl -n volt delete job voltdb-cleanup \
-  --ignore-not-found
-```
-
-Without `--set-file` the install succeeds, but VoltSP and VoltDB do not start: the chart's default
-license is a placeholder. Helm's notes after the install say so. Add the license with
-`helm upgrade`, see **Licensing**. Until then:
-
-- the VoltSP pod restarts in a loop (`CrashLoopBackOff`) and is not billed;
-- the VoltDB pod stays `Running` but not ready while it retries the start, and it is billed for that
-  time.
+`helm install` does not wait for the license: the metering agent requests it after the install. Step
+5 shows how to check it.
 
 The release name (`volt` above) names the Helm release only. The Kubernetes objects inside it have
 fixed names (`volt-streams`, `metering-agent`, `voltdb-cluster`, `voltdb-vmc`, `voltdb-operator`),
@@ -291,12 +254,17 @@ because VoltSP reaches the database at a fixed address. So one namespace holds o
 kubectl -n volt get pods
 ```
 
-Five pods reach `Running` and `Ready`: `volt-streams-…`, `metering-agent-…`, `voltdb-operator-…`,
-`voltdb-cluster-0` and `voltdb-vmc-…`. The database takes one to two minutes on a first start.
+With the default values, five pods reach `Running` and `Ready`: `volt-streams-…`,
+`metering-agent-…`, `voltdb-operator-…`, `voltdb-cluster-0` and `voltdb-vmc-…`. The database takes
+one to two minutes on a first start.
 
-VoltSP and the database start at the same time. VoltSP retries its first connection to the database
-for up to 10 minutes, so the pipeline connects as soon as the database listens. Until then its log
-shows "No connections to cluster".
+VoltSP and the database first wait in `ContainerCreating` until the metering agent has written the
+license into the Secret `marketplace-license`. The metering agent is not `Ready` until then. If they
+keep waiting, see **If the license does not arrive** below.
+
+VoltSP and the database then start at the same time. VoltSP retries its first connection to the
+database for up to 10 minutes, so the pipeline connects as soon as the database listens. Until then
+its log shows "No connections to cluster".
 
 ```bash
 kubectl -n volt logs deployment/volt-streams
@@ -304,23 +272,63 @@ kubectl -n volt logs deployment/volt-streams
 
 VoltSP logs the license it loaded, with its remaining time, and then the pipeline it started.
 `Ready` on the VoltSP pod means only that the process runs, so look for the started pipeline in
-this log. Without a valid license VoltSP exits, and the pod restarts in a loop
-(`CrashLoopBackOff`). Read the log of the failed run with `--previous`. A file that is not a license
-gives `Content is not allowed in prolog`, followed by errors about a remote license server; the
-cause is the license file, not a server.
+this log. If the VoltSP pod restarts, `--previous` shows the log of the failed run.
 
 ```bash
 kubectl -n volt logs deployment/metering-agent
 ```
 
-The metering agent logs one usage record per hour, with the record ID that AWS returned, and logs
-every error it gets from AWS.
+The metering agent logs each license renewal and one usage record per hour, with the record ID that
+AWS returned. It also logs every error it gets from AWS or from the Volt Control Plane.
 
-The demonstration pipeline writes into the database. Count its rows:
+The demonstration pipeline, which runs with the default values, writes into the database. Count its
+rows:
 
 ```bash
 kubectl -n volt exec voltdb-cluster-0 -- sqlcmd --query='SELECT COUNT(*) FROM events'
 ```
+
+### If the license does not arrive
+
+The metering agent retries every minute and writes the cause as a Warning event on its own pod:
+
+```bash
+kubectl -n volt describe pod \
+  --selector=app.kubernetes.io/name=metering-agent
+```
+
+| Event reason | Cause | What to do |
+|---|---|---|
+| `MeteringCheckFailed` | The test usage call before the first license request failed; it bills nothing. The service account has no IAM role, the role does not allow `MeterUsage`, or the account has no subscription. | Read the message. For the role, run the setup script again: it also repairs an existing role. Without a subscription, subscribe in the account that owns the cluster. |
+| `AgreementNotActive` | The AWS account of the agent's IAM role has no active subscription to the product. The message names the account. | Subscribe in that account. If it is the wrong account, create the role in the subscribed one (step 2). |
+| `CallerIdentityNotVerified` | The agent could not sign its request with the IAM role, or AWS STS did not confirm it. | Read the message. Check the role (step 2) and outbound HTTPS to AWS STS. |
+| `ControlPlaneUnreachable` | The Volt Control Plane did not answer, or returned a server error. | Allow outbound HTTPS to `aws-controlplane.voltactivedata.com`. If it is allowed, wait: the agent keeps trying. |
+| `BillingNotActive` | AWS has not accepted the agent's latest usage record, or a reinstalled release has not sent one yet. | The agent's log shows the error from AWS. After a reinstall, wait: the agent sends a record every hour and gets the license after it. |
+| `ForeignSecret` | A Secret `marketplace-license` without the metering agent's label is already in the namespace. | Check what uses it. If nothing does, delete it. Otherwise uninstall this release, which leaves that Secret alone, and install into another namespace. |
+
+- **Event reason**: the `Reason` column of the pod's events.
+- **Cause**: what the metering agent found.
+- **What to do**: the fix. The next attempt follows within a minute.
+
+For any other reason, read the message. If the event keeps coming back, send the message to
+`cloudsales@voltactivedata.com`.
+
+A pod gets its IAM role only when it is created. If you added the role to the service account after
+the install, restart the metering agent:
+
+```bash
+kubectl -n volt rollout restart deployment/metering-agent
+```
+
+If there is no metering agent pod at all, the service account `metering-agent` is probably missing
+in the namespace. The events of the agent's ReplicaSet say so:
+
+```bash
+kubectl -n volt describe replicaset \
+  --selector=app.kubernetes.io/name=metering-agent
+```
+
+Create the service account (step 2), then restart the metering agent with the command above.
 
 ### Open the Volt Management Center
 
@@ -346,11 +354,12 @@ Each installation has its own metering agent. It bills only the VoltSP, VoltDB a
 own release, in its own namespace; other pods in the namespace or the cluster are not billed. Two
 installations in one AWS account report their usage separately.
 
-So the bill follows the sizes you set: 4 vCPU for VoltSP, 2 vCPU per VoltDB node and half a vCPU for
-the VMC by default. A product with 0 pods is not billed, see **Stopping a component**.
+So the bill follows the sizes you set: 2 vCPU for VoltSP, 4 vCPU per VoltDB node and half a vCPU for
+the VMC by default. A product with 0 pods is not billed, see **Stopping a component**. A pod that
+still waits for the license in `ContainerCreating` is not billed either.
 
-Usage is billed while the pods run. Cancelling the subscription does not stop the pods; uninstall
-the release to stop them, see **Uninstall**.
+Usage is billed for as long as the pods run, whether or not they are ready. Cancelling the
+subscription does not stop them. To stop the charges, uninstall the release, see **Uninstall**.
 
 ## Configuration
 
@@ -372,8 +381,9 @@ volt-streams:
         name: my-pipeline
         source:
           kafka:
-            topics: input-topic
-            brokers: kafka:9092
+            bootstrapServers: kafka:9092
+            topicNames: input-topic
+            groupId: my-pipeline
         sink:
           stdout: {}
 
@@ -421,9 +431,10 @@ voltdb:
 ### VoltDB
 
 The chart installs a one-node cluster: `voltdb.cluster.clusterSpec.replicas: 1`, `kfactor: 0`, two
-sites per host, 2 vCPU and 4Gi reserved and limited, a 10Gi volume, and command log and automatic
-snapshots off. That is a demonstration database, not a durable one. For a real cluster, raise the
-node count and `kfactor` together, size the nodes, and turn on the durability features you need in
+sites per host, 4 vCPU and 4Gi reserved and limited, a 10Gi volume, and command log and automatic
+snapshots off. That is a demonstration database, not a durable one: a pod restart loses the rows
+written since the last clean stop (see **Stopping a component**). For a real cluster, raise the node
+count and `kfactor` together, size the nodes, and turn on the durability features you need in
 `voltdb.cluster.config.deployment`. The volume size cannot change after the first install.
 
 Your pipeline reaches the database at `voltdb-cluster-client:21212` inside the namespace. The
@@ -435,12 +446,13 @@ The VMC is on by default and is billed like the other pods, at half a vCPU; size
 ### Stopping a component
 
 The pod count stops a component. `voltdb.cluster.clusterSpec.replicas: 0` stops the database and its
-billing, and keeps its configuration and its volume. `volt-streams.replicaCount: 0` does the same for
-VoltSP. Set the count back and run `helm upgrade` to start again.
+billing, and keeps its configuration and its data: the operator saves a snapshot to the volume
+before it stops the pod. `volt-streams.replicaCount: 0` stops VoltSP and its billing. The VMC keeps
+running and is still billed. Set the count back and run `helm upgrade` to start again.
 
 ### Pod size
 
-The chart reserves 4 vCPU and 5Gi for VoltSP and sets the same values as limits. Equal requests and
+The chart reserves 2 vCPU and 2Gi for VoltSP and sets the same values as limits. Equal requests and
 limits give the pod Guaranteed quality of service: VoltSP is not throttled below what it reserved,
 and it is evicted only after pods that reserved less. Change both together. You are billed for the
 limit.
@@ -459,32 +471,35 @@ A pipeline written in Java needs its jar on the classpath. Use `volt-streams.str
 for a single jar, or `volt-streams.streaming.appVolumes` to mount a volume under `/volt-apps`, for
 example an Amazon S3 bucket through the Mountpoint for Amazon S3 CSI driver.
 
+Name the pipeline's class in `volt-streams.streaming.pipeline.className`, and set
+`volt-streams.streaming.pipeline.definition` to `null`. That removes the demonstration pipeline; with
+both values set, the install stops with an error.
+
 ### Licensing
 
-`volt-streams.streaming.licenseXMLFile` carries the license for VoltSP and VoltDB. The license has
-an expiry date, and nothing renews it. VoltSP and VoltDB stop when it passes. Request a replacement
-from `cloudsales@voltactivedata.com` and apply it:
+The product is licensed only through the Volt Control Plane. The metering agent sends a request
+signed with its IAM role to `https://aws-controlplane.voltactivedata.com`, which checks your AWS
+account and its subscription and returns a license. The agent writes it into the Secret
+`marketplace-license`, and VoltSP and VoltDB read it from there.
 
-```bash
-helm upgrade volt \
-  oci://709825985650.dkr.ecr.us-east-1.amazonaws.com/volt-active-data-v4sd-test/volt-active-decision-platform \
-  --version PRODUCT_VERSION \
-  --namespace volt \
-  --reset-then-reuse-values \
-  --set-file volt-streams.streaming.licenseXMLFile=new-volt-license.xml
-```
+The license is valid for a few days. The metering agent renews it every day while the subscription
+is active and AWS accepts the usage records, so a running release survives a Control Plane outage of
+at least a day. After the subscription is cancelled the license is not renewed, and VoltSP stops
+within four days.
 
-`PRODUCT_VERSION` is the version the release runs now; `helm list --namespace volt` shows it in
-the chart name. To move to a new version at the same time, see **Upgrade**.
+Leave `volt-streams.streaming.licenseXMLFile`, `volt-streams.streaming.licenseServer` and
+`voltdb.cluster.config.licenseXMLFile` empty. A value in any of them makes the install stop with an
+error. To run with your own Volt license, install the upstream VoltSP and VoltDB charts instead.
 
-`volt-streams.streaming.licenseServer` (a license served at run time) is not available yet. Leave
-it empty.
+The license does not include in-service upgrades (ISSU) or Active(N) cross-datacenter replication
+(XDCR). They are available only with an Enterprise private offer.
 
 ### Values to leave alone
 
 | Value | Why |
 |---|---|
-| `metering-agent.*` | The product code, the price dimension, the billed pods and the service account. Changing them stops or breaks usage reporting. |
+| `metering-agent.*` | The product code, the price dimension, the billed pods, the service account and the Control Plane address. Changing them stops usage reporting or the license. |
+| `volt-streams.streaming.licenseSecretName`, `voltdb.cluster.clusterSpec.clusterInit.licenseSecretRefName` | The Secret the metering agent writes the license into. With another name, VoltSP or VoltDB does not start. |
 | `volt-streams.podLabels`, `voltdb.commonLabels` | The product label. VoltSP copies its pod labels into its Deployment selector, which Kubernetes does not allow to change, so a change needs a reinstall. |
 | `voltdb.fullnameOverride`, `volt-streams.fullnameOverride` | The fixed object names that the pipeline and the metering agent use. |
 | `voltdb.cluster.clusterSpec.disableFinalizers`, `voltdb.cluster.clusterSpec.deletePVC` | With finalizers on, the operator must run when the `VoltDBCluster` is deleted. An uninstall removes both at once and can leave the cluster half-deleted. See **Uninstall**. |
@@ -502,17 +517,16 @@ helm upgrade volt \
   --reset-then-reuse-values
 ```
 
-`--reset-then-reuse-values` keeps every value the release was installed with, including the
-license and your own settings, and takes the new chart version's defaults, including its images.
-Pass `--values` or `--set` only for what you change. Do not use `--reuse-values` for a version
-upgrade: it also keeps the previous version's chart defaults, so the images stay at the old
-version.
+`--reset-then-reuse-values` keeps every value the release was installed with, that is, your own
+settings, and takes the new chart version's defaults, including its images. Pass `--values` or
+`--set` only for what you change. Do not use `--reuse-values` for a version upgrade: it also keeps
+the previous version's chart defaults, so the images stay at the old version.
 
-Log in to the registry first (step 3); the login expires after 12 hours. The install check from
-step 4 runs again before the upgrade, so an upgrade fails while the subscription is cancelled.
+Log in to the registry first (step 3); the login expires after 12 hours. The license Secret is not
+part of the release, so an upgrade keeps it.
 
 When the images change, Kubernetes starts each new VoltSP pod before it stops an old one. The
-cluster needs free CPU for one more VoltSP pod, 4 vCPU by default. Without it the new pod stays
+cluster needs free CPU for one more VoltSP pod, 2 vCPU by default. Without it the new pod stays
 `Pending` with `Insufficient cpu`, and the old pod keeps running the old version:
 
 ```bash
@@ -520,6 +534,26 @@ kubectl -n volt get pods
 ```
 
 ## Uninstall
+
+The database holds its rows in memory, and by default nothing writes them to the volume while it
+runs. **To keep your data, stop the database first**, with the version you have installed. The
+operator then saves a snapshot to the volume, and a reinstall in the same namespace restores it:
+
+```bash
+helm upgrade volt \
+  oci://709825985650.dkr.ecr.us-east-1.amazonaws.com/volt-active-data-v4sd-test/volt-active-decision-platform \
+  --version INSTALLED_VERSION \
+  --namespace volt \
+  --reset-then-reuse-values \
+  --set voltdb.cluster.clusterSpec.replicas=0
+
+kubectl -n volt wait --for=delete pod \
+  --selector=voltdb-cluster-name=voltdb-cluster --timeout=5m
+```
+
+Without this step the volume stays, but the database comes back without your rows.
+
+Then uninstall the release:
 
 ```bash
 helm uninstall volt --namespace volt
@@ -530,20 +564,27 @@ The database's StatefulSet, its pod and its Services are deleted with the `VoltD
 the operator marks them as owned by it. Usage reporting stops when the pods stop. The subscription
 itself is cancelled in AWS Marketplace, not here.
 
-Three things stay behind:
+Five things stay behind:
 
-- **The VoltDB volume, with your data and the license.** A StatefulSet does not delete the volume
-  claims it created, and the chart turns the operator's finalizer off (see **Values to leave
-  alone**). A reinstall in the same namespace uses the volume again. To delete the volume and its
-  data, after the database pod is gone:
+- **The license Secret `marketplace-license`.** The metering agent created it, not Helm. This
+  command deletes only a Secret that the metering agent wrote:
+  ```bash
+  kubectl -n volt delete secret \
+    --selector=app.kubernetes.io/managed-by=metering-agent
+  ```
+- **The VoltDB volume, with the license and the snapshot, if you saved one.** A StatefulSet does
+  not delete the volume claims it created, and the chart turns the operator's finalizer off (see
+  **Values to leave alone**). A reinstall in the same namespace uses the volume again. To delete
+  the volume and everything on it, after the database pod is gone:
   ```bash
   kubectl -n volt delete pvc \
     --selector=voltdb-cluster-name=voltdb-cluster
   ```
   Whether the EBS volume is deleted with the claim depends on the StorageClass's reclaim policy.
-  Take a snapshot first if you want to keep the data.
+  AWS bills the EBS volume until it is deleted.
 - **The metering agent's state**, the ConfigMap `metering-agent-state`. A reinstall continues from
-  it. To delete it:
+  it. If you delete both the ConfigMap and the license Secret, a reinstall in the same namespace can
+  wait up to an hour for its license, until its first usage record. To delete it:
   ```bash
   kubectl -n volt delete configmap metering-agent-state
   ```
@@ -556,8 +597,14 @@ Three things stay behind:
     --namespace volt \
     --name metering-agent
   ```
+- **The CustomResourceDefinition `voltdbclusters.voltdb.com`**, which the whole cluster shares.
+  Deleting it deletes every `VoltDBCluster` in the cluster, so keep it while another Volt
+  installation runs there. To delete it:
+  ```bash
+  kubectl delete crd voltdbclusters.voltdb.com
+  ```
 
-Deleting the namespace deletes the volume claim and the ConfigMap too.
+Deleting the namespace deletes the license Secret, the volume claim and the ConfigMap too.
 
 ## Rules and limits
 
@@ -567,12 +614,12 @@ Deleting the namespace deletes the volume claim and the ConfigMap too.
   `metering-agent` from step 2 and free CPU for its own pods. It has its own metering agent.
 - **The service account `metering-agent` must be in the release's namespace**, with the IAM role
   from step 2.
-- **The metering agent must reach the AWS Marketplace Metering Service** in the cluster's region,
-  directly or through a proxy. Without it no usage is reported, and the install check fails.
+- **The metering agent must reach the Volt Control Plane, AWS STS and the AWS Marketplace Metering
+  Service**, see **Prerequisites**. Without them the license is not issued or not renewed.
 
 ## Support
 
-- Licenses and billing questions: `cloudsales@voltactivedata.com`
+- License and billing questions: `cloudsales@voltactivedata.com`
 - VoltSP documentation: https://docs.voltactivedata.com/ActiveSP/
 - VoltDB on Kubernetes: https://docs.voltactivedata.com/KubernetesAdmin/
 - Volt Active Data: https://www.voltactivedata.com

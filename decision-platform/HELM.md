@@ -234,8 +234,9 @@ volt-streams:
         name: my-pipeline
         source:
           kafka:
-            topics: input-topic
-            brokers: kafka:9092
+            bootstrapServers: kafka:9092
+            topicNames: input-topic
+            groupId: my-pipeline
         sink:
           stdout: {}
 
@@ -426,7 +427,25 @@ state of its own.
 
 ## Uninstall
 
-To remove the product from a namespace, uninstall its release:
+The database holds its rows in memory, and by default nothing writes them to the volume while it
+runs. **To keep your data, stop the database first**, with the version you have installed. The
+operator then saves a snapshot to the volume, and a reinstall in the same namespace restores it:
+
+```bash
+helm upgrade voltdp \
+  oci://us-docker.pkg.dev/voltactivedata-public/charts/vsp-marketplace \
+  --version INSTALLED_VERSION \
+  --namespace voltdp \
+  --reset-then-reuse-values \
+  --set voltdb.cluster.clusterSpec.replicas=0
+
+kubectl -n voltdp wait --for=delete pod \
+  --selector=voltdb-cluster-name=voltdb-cluster --timeout=5m
+```
+
+Without this step the volume stays, but the database comes back without your rows.
+
+Then uninstall the release:
 
 ```bash
 helm uninstall voltdp --namespace voltdp
@@ -444,13 +463,13 @@ Three things stay behind on purpose:
   with `kubectl -n voltdp delete secret marketplace-license`.
 - **The reporting secret.** Marketplace created it, and you need it again to reinstall into the same
   namespace.
-- **The VoltDB volume, with your data.** The persistent volume claim is not in the chain of owned
-  objects, for two reasons. A StatefulSet does not own the volume claims it creates, so deleting it
-  leaves them. And the operator can delete the claims itself (`deletePVC: true`), but only through a
-  finalizer that runs while the operator is alive; an uninstall deletes the operator and the
-  `VoltDBCluster` at the same moment, so that finalizer could leave the `VoltDBCluster` half-deleted
-  for good. The chart therefore sets `voltdb.cluster.clusterSpec.disableFinalizers: true`, and the
-  volume is yours to delete.
+- **The VoltDB volume, with the snapshot, if you saved one.** The persistent volume claim is not in
+  the chain of owned objects, for two reasons. A StatefulSet does not own the volume claims it
+  creates, so deleting it leaves them. And the operator can delete the claims itself
+  (`deletePVC: true`), but only through a finalizer that runs while the operator is alive; an
+  uninstall deletes the operator and the `VoltDBCluster` at the same moment, so that finalizer could leave the
+  `VoltDBCluster` half-deleted for good. The chart therefore sets
+  `voltdb.cluster.clusterSpec.disableFinalizers: true`, and the volume is yours to delete.
 
 A click-to-deploy instance deleted from the Cloud Console also leaves the volume, with two
 differences: the reporting secret the console created is deleted with the instance, and the
@@ -461,7 +480,7 @@ behind. Delete them once the instance is gone:
 kubectl delete clusterrolebinding,clusterrole voltdb-cluster-nodes-NAMESPACE
 ```
 
-To delete the volume and its data, once the database pod is gone:
+To delete the volume and everything on it, once the database pod is gone:
 
 ```bash
 kubectl -n voltdp delete pvc \
@@ -469,7 +488,7 @@ kubectl -n voltdp delete pvc \
 ```
 
 Deleting the namespace deletes it too. The disk behind the claim is deleted with it (GKE's default
-storage class reclaims on delete), so take a snapshot first if you want to keep the data.
+storage class reclaims on delete).
 
 ## Rules and limits
 

@@ -82,9 +82,10 @@ appears on your Google Cloud bill under this product's subscription.
 
 Canceling the subscription in the Cloud Marketplace console does not delete the deployment, and a
 deployment is billed for as long as it runs. To stop the charges, delete the deployment. The
-database's volume survives deletion, with your data, until you remove it;
+database's volume stays until you remove it, but it holds your rows only if you stop the database
+before you delete the deployment;
 [HELM.md](https://github.com/VoltDB/voltactivedata-marketplace/blob/main/decision-platform/HELM.md#uninstall)
-explains why and gives the command.
+gives the commands.
 
 ## Documentation and support
 
